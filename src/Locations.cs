@@ -61,7 +61,8 @@ static class Locations {
  }
  internal sealed class Scan {
    public string Source,Original;
-   public bool Other,Rejected,Limited;
+   public bool Other,Rejected,Limited,Isolate;
+   public string Reason;
    int hashes,trees;
    readonly Dictionary<string,int> seen=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
    readonly BotKit kit;
@@ -84,13 +85,37 @@ static class Locations {
      }catch(IOException){if(named||f.Length==kit.Bytes)Rejected=true;}
    }
    void Controller(string path){
-     if(Source!=null||!File.Exists(Path.Combine(path,"VERSION")))return;
+     if(Source!=null)return;
+     bool named=Path.GetFileName(path).StartsWith(kit.Folder,StringComparison.OrdinalIgnoreCase);
+     if(!File.Exists(Path.Combine(path,"VERSION"))){
+       if(named){Rejected=true;Reason=Reason??"控制台未找到 VERSION，请核对解压层级。";}
+       return;
+     }
      string server=Path.Combine(path,"gui","server.py");
-     Store.Regular(server);if(!File.Exists(server))return;
+     Store.Regular(server);
+     if(!File.Exists(server)){if(named){Rejected=true;Reason=Reason??"控制台缺少 gui/server.py，请核对原始 ZIP。";}return;}
      if(trees>=12){Limited=true;return;}
      trees++;
-     try{kit.Verify(path);Source=path;}
-     catch(Exception e)when(Skip(e)){if(Path.GetFileName(path).StartsWith(kit.Folder,StringComparison.OrdinalIgnoreCase))Rejected=true;}
+     try{Isolate=kit.InspectFolder(path);Source=path;}
+     catch(Exception e)when(Skip(e)){
+       Rejected=true;
+       Reason=Reason??(e.Message.StartsWith("控制台")?e.Message:"控制台文件"+Probe.Reason(Probe.ErrorCode(e))+"。");
+     }
+   }
+   // Typical portable layout: E:\bot\FieldKit next to E:\bot\BF1BOT-AI-Patch-...
+   internal void Siblings(string app){
+     if(Done)return;
+     try{
+       var parent=new DirectoryInfo(app).Parent;
+       if(parent==null||Local(parent.FullName)==null)return;
+       Search(Path.Combine(parent.FullName,kit.Folder),0);
+       if(Done)return;
+       foreach(var f in parent.EnumerateFileSystemInfos("BF1BOT-AI-Patch*").Take(24)){
+         if((f.Attributes&(FileAttributes.ReparsePoint|FileAttributes.Offline))!=0)continue;
+         if(f is DirectoryInfo)Search(f.FullName,0);else Candidate(f.FullName);
+         if(Done)return;
+       }
+     }catch(Exception e)when(Skip(e)){Limited=true;}
    }
    internal void Search(string path,int depth,bool narrow=false){
      if(Done)return;
@@ -130,11 +155,15 @@ static class Locations {
      s.Source=selected;
    }
    var app=AppDomain.CurrentDomain.BaseDirectory;
-   if(extra!=null)s.Search(extra,5);
+   if(extra!=null){
+     s.Search(extra,5);
+     if(Path.GetFileName(extra).StartsWith("BF1BOT-AI-Patch",StringComparison.OrdinalIgnoreCase))s.Siblings(extra);
+   }
    foreach(var d in new[]{home,game,app})s.Search(Path.Combine(d,k.Folder),0);
    var mod=Path.Combine(game,"MOD");
    s.Search(Path.Combine(mod,"bf1_retail_bot"),0);
    s.Search(app,2);s.Search(game,0);s.Search(Path.Combine(mod,"FieldKit下载"),1);
+   s.Siblings(app);
    s.Search(home,2);s.Search(mod,4);s.Search(game,2);
    s.Search(Downloads(),3,true);
    s.Search(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),2,true);

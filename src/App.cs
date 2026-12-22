@@ -20,8 +20,8 @@ using static System.Windows.VerticalAlignment;
 [assembly:AssemblyCompany("GPT-6.3 Astra / 开个玩啸")]
 [assembly:AssemblyDescription("第一作者 GPT-6.3 Astra ｜ 联合作者 开个玩啸 ｜ 战地 1 离线模组管理器")]
 [assembly:AssemblyCopyright("第一作者 GPT-6.3 Astra · 联合作者 开个玩啸")]
-[assembly:AssemblyVersion("0.6.3.0")]
-[assembly:AssemblyFileVersion("0.6.3.0")]
+[assembly:AssemblyVersion("0.6.4.0")]
+[assembly:AssemblyFileVersion("0.6.4.0")]
 namespace FieldKit {
 partial class App {
  Store lib;
@@ -109,7 +109,7 @@ partial class App {
   Click("Backups",()=>{menu.PlacementTarget=Btn("Backups");menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;menu.IsOpen=true;});
   menu.Items.Add(new Separator());
   option("关于 FieldKit",()=>MessageBox.Show(w,
-    "FieldKit  0.6.3\n战地 1 离线模组管理器\n\n第一作者　GPT-6.3 Astra\n联合作者　开个玩啸（B 站）\n\n特别致谢\nbili_19547018715（UID 519603070） · MSK 离线人机\n林-hanhan（UID 456388089） · BF1BOT AI Patch 与参数控制台\n感谢两位作者持续维护战地 1 的离线玩法。\n\n玩家自制，非官方工具。仅供离线使用。\ngithub.com/poster6/FieldKit",
+    "FieldKit  0.6.4\n战地 1 离线模组管理器\n\n第一作者　GPT-6.3 Astra\n联合作者　开个玩啸（B 站）\n\n特别致谢\nbili_19547018715（UID 519603070） · MSK 离线人机\n林-hanhan（UID 456388089） · BF1BOT AI Patch 与参数控制台\n感谢两位作者持续维护战地 1 的离线玩法。\n\n玩家自制，非官方工具。仅供离线使用。\ngithub.com/poster6/FieldKit",
     "关于 FieldKit",MessageBoxButton.OK,MessageBoxImage.Information));
   Click("Locate",()=>Explore(Path.Combine(lib.Dir,selected.File),true));
   Click("Up",()=>Move(-1));Click("Down",()=>Move(1));
@@ -185,7 +185,7 @@ partial class App {
    if(d.ShowDialog(w)!=true)return;
    var t=new StringBuilder();
    t.AppendLine("FieldKit  /  "+lib.Current+"    "+DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
-   t.AppendLine("FieldKit 0.6.3    第一作者 GPT-6.3 Astra    联合作者 开个玩啸");
+   t.AppendLine("FieldKit 0.6.4    第一作者 GPT-6.3 Astra    联合作者 开个玩啸");
    t.AppendLine(lib.Built()+"    启用 "+lib.Active.Count()+"    资源冲突 "+lib.Conflicts+" 对");
    t.AppendLine("依据启用包的资源名称和摘要比较。清单一致只代表文件名、顺序和版本相符。");
    foreach(Mod m in lib.Mods.OrderByDescending(x=>x.On)){

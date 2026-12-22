@@ -56,9 +56,11 @@ sealed class Checkup {
    if(!baseBad&&!crc){
      try{
        var plan=BotPlan.Inspect(game,BotKit.Home,selected,classic,extra);
+       if(plan.Saved.Notice!=null)c.Steps.Add(plan.Saved.Notice);
+       if(plan.Source==null&&!string.IsNullOrEmpty(plan.SourceHint))c.Steps.Add(plan.SourceHint);
        c.Source=plan.Source==null?plan.Kit.Display+"  ·  "+(plan.Available?"可按需下载":"未找到配套原包或控制台")+(plan.SourceHint.Contains("未查完")?"（查找不完整）":""):plan.Kit.Display+"  ·  "+(File.Exists(plan.Source)?"原包已核验":"控制台目录已核验");
      }catch(Exception e)when(Locations.Skip(e)){c.Source="当前选择无法核验，请回到离线人机页重新选择配套原包。";}
-     c.AuthorHint=VersionWatch.Local(game,extra,ai?.Hash);
+     c.AuthorHint=VersionWatch.Local(game,extra??BotLocation.Load(BotKit.Home,game).Folder,ai?.Hash);
      try{c.Frost=BuildTools.FindFrosty(game,mods);}
      catch(Exception e)when(Locations.Skip(e)){
        crc=Probe.ErrorCode(e)=="CRC";c.Frost=new BuildTools.Source{Warning=Probe.Reason(Probe.ErrorCode(e))+"。"};
@@ -85,7 +87,7 @@ sealed class Checkup {
    return c;
  }
  internal string Report(){
-   var sb=new StringBuilder("FieldKit 0.6.3  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
+   var sb=new StringBuilder("FieldKit 0.6.4  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
    sb.AppendLine(Summary).AppendLine(Versions).AppendLine(Source).AppendLine(AuthorHint);
    if(Layout!=null)sb.AppendLine(Layout.Summary).AppendLine(Layout.Advice);
    if(Deep!=null)sb.AppendLine("资源可读性  "+Deep.Summary);

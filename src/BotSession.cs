@@ -10,7 +10,8 @@ using Dict=System.Collections.Generic.Dictionary<string,object>;
 namespace FieldKit {
 sealed class BotPlan {
  public BotKit Kit; public string Source,Issue,Original,Game;
- public bool Installed,Ready;
+ public bool Installed,Ready,Isolate;
+ public BotLocation Saved;
  public bool Available=>Source!=null||Kit.Url!=null;
  public bool CanStart=>Installed&&Available&&Issue==null;
  public string RootIssue,SoloIssue,SourceHint;
@@ -39,12 +40,26 @@ sealed class BotPlan {
    var state=Probe.DirectoryState(solo);bool hasSolo=state=="OK";
    var found=BotKit.All.FirstOrDefault(k=>k.Bot==root);
    var hint=found??BotKit.All.FirstOrDefault(k=>k.Bot==local);
+   plan.Saved=BotLocation.Load(home,game);
+   if(selected==null&&extra==null){
+     extra=plan.Saved.Folder;
+     if(extra!=null&&Probe.DirectoryState(extra)!="OK"){
+       plan.Saved.Notice="上次指定的目录已移动或无法读取，已改查常用位置。";extra=null;
+     }
+     if(plan.Saved.Zip!=null){
+       try{
+         var saved=BotKit.Identify(plan.Saved.Zip);
+         if(hint==null||saved==hint)selected=plan.Saved.Zip;
+         else plan.Saved.Notice="保存的 ZIP 与当前 MSK 不配套，已跳过。";
+       }catch(Exception e)when(Locations.Skip(e)){plan.Saved.Notice="保存的 ZIP 不可用或内容已变化，已改查常用位置。";}
+     }
+   }
    var pick=selected==null?null:BotKit.Identify(selected);
    if(hint!=null&&pick!=null&&pick!=hint)throw new IOException("所选控制台与检测到的 MSK "+hint.Msk+" 不配套，未更改组件。");
    plan.Kit=hint??pick??(classic?BotKit.Alpha4:BotKit.Alpha51);
    var scan=Locations.Find(plan.Kit,game,home,selected,extra,found==null&&plan.Kit==BotKit.Alpha51);
-   plan.Source=scan.Source;plan.Original=scan.Original;
-   plan.SourceHint=(scan.Rejected?"发现未通过校验的候选文件。":"")+(scan.Other?"发现了另一版本的 AI 包。":"")+(scan.Limited?"部分位置未查完，可指定更小的文件夹。":"");
+   plan.Source=scan.Source;plan.Original=scan.Original;plan.Isolate=scan.Isolate;
+   plan.SourceHint=(scan.Rejected?(scan.Reason??"发现不符合已核验版本的候选文件。"):"")+(scan.Other?"发现了另一版本的 AI 包。":"")+(scan.Limited?"部分位置未查完，可指定更小的文件夹。":"");
    plan.Installed=found!=null;
    if(found==null){
      if(root!=null)plan.RootIssue="游戏根目录 dinput8.dll 与支持的 MSK 版本不符。";
@@ -66,7 +81,7 @@ sealed class BotPlan {
  }
 #endif
  public void CheckSame(BotPlan next){
-   if(Kit!=next.Kit||!Store.Same(Game,next.Game)||Installed!=next.Installed||Ready!=next.Ready||Issue!=next.Issue||SoloIssue!=next.SoloIssue)
+   if(Kit!=next.Kit||Isolate!=next.Isolate||!Store.Same(Game,next.Game)||Installed!=next.Installed||Ready!=next.Ready||Issue!=next.Issue||SoloIssue!=next.SoloIssue)
      throw new IOException("离线环境已改变，请刷新后重新确认。");
  }
 }

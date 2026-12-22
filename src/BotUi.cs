@@ -16,19 +16,32 @@ partial class App {
  bool? botMods;
  TextBlock botNotice;
  static void Site(string url){Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
+ void RememberBot(string path,bool zip,bool legacy){
+   string problem=null;
+   try{BotLocation.Save(BotKit.Home,lib.Game,path,zip);}
+   catch(Exception e)when(Locations.Skip(e)){
+     if(path==null){Error(e);return;}
+     problem="未能保存位置，仅本次使用。请检查本机配置目录的访问权限。";
+   }
+   classic=legacy;
+   botZip=problem!=null&&zip?path:null;
+   searchFolder=problem!=null&&!zip?path:null;
+   ShowBots(problem);
+ }
+ void ForgetBot()=>RememberBot(null,false,false);
  void PickKit(){
    var picker=new OpenFileDialog{Title="选择原始 BF1BOT AI Patch 压缩包",Filter="AI Patch |*.zip"};
    if(picker.ShowDialog(w)!=true)return;
    try{
    var kit=BotKit.Identify(picker.FileName);
    BotPlan.Inspect(lib.Game,BotKit.Home,picker.FileName,false,searchFolder);
-   botZip=picker.FileName;classic=kit==BotKit.Alpha4;ShowBots();
+   RememberBot(picker.FileName,true,kit==BotKit.Alpha4);
    }catch(Exception ex){Error(ex);}
  }
  void PickSearch(){
-   using(var dialog=new System.Windows.Forms.FolderBrowserDialog{Description="选择存放 AI 原包、控制台或 MSK 原包的文件夹。只读查找，最多向下五层。",ShowNewFolderButton=false}){
+   using(var dialog=new System.Windows.Forms.FolderBrowserDialog{Description="选择存放 AI 原包、控制台或 MSK 原包的文件夹。按游戏位置记在本机，最多向下五层。",ShowNewFolderButton=false}){
      if(dialog.ShowDialog()!=System.Windows.Forms.DialogResult.OK)return;
-     searchFolder=dialog.SelectedPath;botZip=null;ShowBots();
+     RememberBot(dialog.SelectedPath,false,classic);
    }
  }
  void BotRow(StackPanel stack,string number,string title,string detail,string tag,bool good){
@@ -68,7 +81,7 @@ partial class App {
        await Task.Run(()=>BotPlan.Inspect(game,BotKit.Home,pick,legacy,extra));
    }catch(Exception ex){
     pending.Text="未能完成检查，请点右上角「一键诊断」。\n"+ex.Message;right.Children.Add(ActionBtn("重新选择 AI 包",PickKit));
-    right.Children.Add(ActionBtn("清除手动选择",()=>{botZip=null;ShowBots();}));return;
+    right.Children.Add(ActionBtn("清除手动选择",ForgetBot));return;
    }
    if(number!=scanNumber||page!=4)return;
    bool hasMods=lib.Active.Any(),useMods=hasMods&&(botMods??true);
@@ -79,15 +92,21 @@ partial class App {
      plan.Original!=null?"发现 0.5.1 ZIP，可在下方复制路径。请先核对来源和安全提示。":"基础人机组件需从作者获取。安装完成前不会提交启动请求。"),
      plan.RootIssue!=null?"需检查":plan.Installed?"已识别":"待导入",plan.Installed&&plan.RootIssue==null);
    BotRow(left,"03",plan.Kit.Display,plan.Source==null?plan.SourceHint+(plan.Available?"可从作者 GitHub 下载约 13 MB，校验后解压到本机。":"请选择作者发布的 0.8.1 开发版 ZIP，公开版 0.7.9 适配另一组合。"):
-    (Directory.Exists(plan.Source)?"已核对控制台目录":"已核对原始 ZIP")+"\n"+plan.Source,
+    (plan.Isolate?"原文件校验一致，将在确认后单独复制并复核，排除日志和缓存":Directory.Exists(plan.Source)?"已核对控制台目录":"已核对原始 ZIP")+"\n"+plan.Source,
     plan.Source==null?(plan.Available?"可下载":"待核验"):"校验一致",plan.Source!=null);
    BotRow(left,"04","单人环境",plan.SoloIssue??(plan.Ready?"启动将使用控制台中已保存的对局参数。":plan.Installed?"使用作者控制台部署单人环境，完成后再检查。":"导入 MSK 后返回这里，重新检测即可继续。"),plan.SoloIssue!=null?"需检查":plan.Ready?"已识别":plan.CanStart?"可部署":"待准备",plan.Ready);
-   if(searchFolder!=null)Add(left,Para("本次附加查找目录  "+searchFolder,12),0,0,8);
+   if(plan.Saved.Any||botZip!=null||searchFolder!=null){
+     var clear=ActionBtn("忘记位置",ForgetBot);
+     clear.Margin=new Thickness(8,0,0,0);scanActions.Children.Add(clear);
+     var info=plan.Saved.Notice??(searchFolder!=null||botZip!=null?"仅本次使用  "+(searchFolder??botZip):
+       plan.Saved.Folder!=null?"已记住查找目录  "+plan.Saved.Folder:"已记住原始 ZIP，下次启动时重新校验。");
+     Add(left,Para(info,12,plan.Saved.Notice==null?"567269":"904310"),0,0,8);
+   }
    if(plan.Source==null)Add(left,Para("已查找程序、游戏及 MOD、FieldKit 缓存、下载和桌面常用位置。可指定其他目录。",12),0,0,8);
    var tools=Horizontal();Add(left,tools,0,0,17);
    if(plan.Available||plan.Issue!=null)tools.Children.Add(ActionBtn(plan.Available?"更换 AI 包":"选择 AI 原包",PickKit));
    if(!plan.Installed&&plan.Issue==null){
-     var choose=ActionBtn(plan.Kit==BotKit.Alpha4?"切到 MSK 0.5.1":"使用 MSK 0.4 组合",()=>{botZip=null;classic=plan.Kit!=BotKit.Alpha4;ShowBots();});
+     var choose=ActionBtn(plan.Kit==BotKit.Alpha4?"切到 MSK 0.5.1":"使用 MSK 0.4 组合",()=>RememberBot(null,false,plan.Kit!=BotKit.Alpha4));
      choose.Margin=new Thickness(plan.Available?8:0,0,0,0);tools.Children.Add(choose);
    }
    if(plan.Original!=null&&!plan.Installed){
@@ -162,6 +181,7 @@ partial class App {
     bool build=!panel&&mods&&!DeployPack.Matches(lib);
     var text=plan.Kit.Display+"   ·   MSK "+plan.Kit.Msk+"\n"+lib.Game+"\n\n"+
       (plan.Source==null?"从作者 GitHub 获取补丁并校验。\n":"控制台来源  "+plan.Source+"\n")+
+      (plan.Isolate?"将核验文件复制到独立缓存，不带入额外文件。\n":"")+
       (panel?"仅打开作者控制台，导入和安装由你在控制台确认。":
        (build?"构建 "+lib.Active.Count()+" 个模组到 ModData\\FieldKit。"+BuildTools.Consent+"\n":"")+
        (mods&&lib.Conflicts>0?"注意，存在 "+lib.Conflicts+" 对资源冲突。\n":"")+

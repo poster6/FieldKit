@@ -37,6 +37,50 @@ sealed class BotKit {
      else files.Add(name.Substring(root.Length+1).Replace('\\','/'));
    }
  }
+ Dictionary<string,string> Pins=>this==Alpha51?ControllerPins.Alpha51:ControllerPins.Alpha4;
+ static bool SideFile(string rel){
+   var leaf=Path.GetFileName(rel);
+   return Store.Same(leaf,"desktop.ini")||Store.Same(leaf,"Thumbs.db")||
+     rel.EndsWith(".log",StringComparison.OrdinalIgnoreCase)||
+     (rel.Contains("/__pycache__/")&&rel.EndsWith(".pyc",StringComparison.OrdinalIgnoreCase));
+ }
+ // Side files are never passed to a running controller. A clean copy must pass the original full-tree check.
+ internal bool InspectFolder(string root){
+   Store.Regular(root);
+   try{Verify(root);return false;}
+   catch(IOException){
+     var names=new List<string>();ListFiles(root,root,names);
+     foreach(var item in Pins){
+       string file=Path.Combine(root,item.Key);
+       var result=Probe.Read(file,item.Value);
+       if(!result.Good)throw new IOException("控制台 "+item.Key+" "+result.Detail+"。请核实来源，另选原始 ZIP。");
+     }
+     var extra=names.Where(x=>!Pins.ContainsKey(x)).ToList();
+     if(extra.Count==0||extra.Any(x=>!SideFile(x)))throw new IOException("控制台目录含未核验的额外文件。请保留原目录，另选原始 ZIP。");
+     return true;
+   }
+ }
+ string CleanController(string root,string home,CancellationToken token){
+   Store.Regular(home);Directory.CreateDirectory(home);
+   string target=Path.Combine(home,Folder+"-clean-"+Zip.Substring(0,10));
+   Store.Regular(target);
+   if(Directory.Exists(target)){Verify(target);return target;}
+   string temp=Path.Combine(home,".clean-"+Guid.NewGuid().ToString("N"));
+   try{
+     foreach(var pair in Pins){
+       token.ThrowIfCancellationRequested();
+       var input=Path.Combine(root,pair.Key);var output=Path.Combine(temp,pair.Key);
+       Store.Regular(input);Directory.CreateDirectory(Path.GetDirectoryName(output));
+       using(var f=File.OpenRead(input)){
+         if(f.Length>128*1024*1024||Store.Fingerprint(f)!=pair.Value)throw new IOException("控制台内容发生变化，已停止。");
+         f.Position=0;
+         using(var dst=new FileStream(output,FileMode.CreateNew))f.CopyTo(dst);
+       }
+     }
+     Verify(temp);token.ThrowIfCancellationRequested();
+     Directory.Move(temp,target);return target;
+   }finally{if(Directory.Exists(temp))DeployPack.Clean(temp);}
+ }
  public void Verify(string root){
    Store.Regular(root);var entries=new List<string>();ListFiles(root,root,entries);
    long size=0;var lines=new StringBuilder();
@@ -60,7 +104,7 @@ sealed class BotKit {
    throw new IOException(VersionWatch.Unverified(path));
  }
  public async Task<string> Prepare(string src,string home,CancellationToken token){
-   if(src!=null&&Directory.Exists(src)){Verify(src);return src;}
+   if(src!=null&&Directory.Exists(src))return InspectFolder(src)?CleanController(src,home,token):src;
    Store.Regular(home);Directory.CreateDirectory(home);
    var target=Path.Combine(home,Folder);
    if(Directory.Exists(target)){
@@ -75,7 +119,7 @@ sealed class BotKit {
      if(Url==null)throw new IOException("请选择与 0.5.1 配套的 0.8.1 开发版原包。");
      System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
      using(var http=new HttpClient{Timeout=TimeSpan.FromMinutes(4),MaxResponseContentBufferSize=Bytes}){
-      http.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.3");
+      http.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.4");
       using(var response=await http.GetAsync(Url,token).ConfigureAwait(false)){
        response.EnsureSuccessStatusCode();
        bytes=await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
