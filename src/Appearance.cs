@@ -104,39 +104,47 @@ partial class App{
       try{settings.Save();lookup.IsEnabled=!settings.WebCheck;}catch(Exception ex){settings.WebCheck=!settings.WebCheck;check.IsChecked=settings.WebCheck;Error(ex);}
    };
    Add(side,row,0,0,12);
-   Add(side,Para("开启后改用网页搜索视频，再核查 MSK 和 AI 补丁动态，暂停匿名接口及按包名补查。点击「带回结果」合并到列表。",13),0,0,3);
+   Add(side,Para("开启后先核查两位作者，再搜索视频。网页窗口可单独操作，暂停匿名接口及按包名补查。点击「带回结果」合并到列表。",13),0,0,3);
    Add(side,Label("登录与隐私",15,"27463F",true),0,0,18);
    Add(side,Para("登录只保存在此设备的独立浏览器内。网页结果仅供本地对照。要移除登录，请在窗口中选择「清除会话」。",13),0,0,7);
    Add(side,Para("若仍遇到 412 或验证，请按网页提示操作，也可以单独搜索视频。访问受限不能说明已是最新版。",12,"965424"),0,0,10);
    pages[3].Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
    ThemeIndicator();lookup.IsEnabled=!settings.WebCheck;
  }
- void Browse(string op,Catalog next=null){
-   if(busy&&next==null)return;
+ Station openStation;
+ void Browse(string op){
+   if(openStation!=null){openStation.FocusWindow();return;}
+   if(busy)return;
    var station=new Station();
-   if(!station.Open(w,keyword.Text.Trim(),op)){
-     if(next!=null)next.Log.Add("B 站网页 · 本次未带回结果，无法确认作者最新动态。");
-     return;
-   }
-   var dest=next??catalog;
-   dest.Log.AddRange(station.Journal);
-   if(station.Found.Count==0){
-     if(next!=null)next.Log.Add("B 站网页 · 未带回条目，不代表已是最新版本。");
-     if(next==null&&op!="login"){Page(1);Message("没有带回新条目，原列表已保留。");}
-     return;
-   }
-   int count=0;
-   foreach(var entry in station.Found){
-     if(dest.Items.Any(x=>Station.Duplicate(x,entry)))continue;
-     dest.Items.Add(entry);count++;
-   }
-   dest.When=DateTime.Now.ToString("MM-dd HH:mm");dest.Match(lib);
-   if(count>0)dest.SourceCount++;
-   dest.Log.Add("B 站网页 · 合并 "+count+" 项，仅作本地对照。");
-   if(next==null){
-     onlineTab=6;active=null;Page(1);
-     Message("B 站新增 "+count+" 项。仅比较可识别的作者版本，视频线索请核对原文。");
-   }
+   openStation=station;
+   try{
+     station.Open(w,keyword.Text.Trim(),op,accepted=>{
+       openStation=null;
+       if(!w.IsLoaded)return;
+       try{
+         if(!accepted||station.Found.Count==0){
+           if(op!="login"){
+             catalog.Log.AddRange(station.Journal);
+             catalog.Log.Add("B 站网页 · 未带回结果，作者版本未核实。");
+             Message("未带回 B 站结果，不能确认作者最新版本。其他来源仍可使用。");
+           }
+           return;
+         }
+         catalog.Log.AddRange(station.Journal);
+         int count=0;
+         foreach(var entry in station.Found){
+           if(catalog.Items.Any(x=>Station.Duplicate(x,entry)))continue;
+           catalog.Items.Add(entry);count++;
+         }
+         catalog.When=DateTime.Now.ToString("MM-dd HH:mm");catalog.Match(lib);
+         if(count>0)catalog.SourceCount++;
+         catalog.Log.Add("B 站网页 · 合并 "+count+" 项，仅作本地对照。");
+         onlineTab=6;active=null;
+         if(!busy){if(page==3)Page(1);else if(page==1)ShowItems();}
+         Message("B 站新增 "+count+" 项。"+(station.Incomplete?"部分核查未完成，请核对作者动态。":"视频线索请核对原文。"));
+       }catch(Exception ex){Message("网页结果处理失败 · "+Net.Failure(ex));}
+     });
+   }catch(Exception ex){openStation=null;Message("B 站窗口不可用，其他来源仍可使用。");Maintenance.Log(lib,"station",ex);}
  }
 }
 }

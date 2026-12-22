@@ -82,7 +82,8 @@ class Store {
  public bool Fixture;
  public List<Mod> Mods=new List<Mod>();
  public bool Independent=>Same(Path.GetFileName(Config),"standalone.json");
- public string Dir=>Independent?Path.Combine(Game,"MOD","FieldKit","Mods"):Path.Combine(Game,"FrostyModManager","Mods","bf1");
+ internal string LinkedDir;
+ public string Dir=>LinkedDir??(Independent?Path.Combine(Game,"MOD","FieldKit","Mods"):Path.Combine(Game,"FrostyModManager","Mods","bf1"));
  public Dict Packs;
  static JavaScriptSerializer Js()=>new JavaScriptSerializer(){MaxJsonLength=8000000};
  public static string Fingerprint(Stream input){
@@ -108,7 +109,7 @@ class Store {
  static Dict GetGame(Dict doc)=>(Dict)((Dict)doc["Games"])["bf1"];
  public Store(string test=null){
    string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-   Config=Path.GetFullPath(test??(File.Exists(FirstRun.Local)?FirstRun.Local:FirstRun.Legacy));
+   Config=Path.GetFullPath(test??LibraryHub.Live.Active());
    Fixture=test!=null;
    Backup=Path.Combine(test==null?local:Path.GetDirectoryName(Config),"FieldKit","Backups");
  }
@@ -123,6 +124,11 @@ class Store {
    Selected=opts.ContainsKey("SelectedPack")?(string)opts["SelectedPack"]:null;
    Game=NormalizeGame((string)bf["GamePath"]);
    Regular(Game);
+   object custom;
+   LinkedDir=null;
+   if(Independent&&bf.TryGetValue("FieldKitModDir",out custom)){
+     LibraryHub.LocalOnly((string)custom);LinkedDir=Path.GetFullPath((string)custom);
+   }
    if(!Fixture && !File.Exists(Path.Combine(Game,"bf1.exe")))throw new IOException("战地 1 路径无效，请重新定位。");
    if(!Directory.Exists(Dir))throw new IOException("未找到模组目录 "+Dir);
    Regular(Dir);
@@ -181,7 +187,7 @@ class Store {
      (Independent?"\n\n独立方案    ":"\n\nFrosty 选中    ")+Selected+"\nAI 控制台记忆    "+pick+"\n当前编辑    "+Current+
      "\n\n只核对本地文件和配置。匹配版本不能证明文件安全或已在游戏中加载。\n保存编辑不会切换启动方案。";
  }
- static bool ValidFile(string s)=>s!=""&&s==Path.GetFileName(s)&&s.IndexOfAny(Path.GetInvalidFileNameChars())<0&&s!="."&&s!="..";
+ internal static bool ValidFile(string s)=>s!=""&&s==Path.GetFileName(s)&&s.IndexOfAny(Path.GetInvalidFileNameChars())<0&&s!="."&&s!="..";
  public string Spec()=>string.Join("|",Mods.Where(m=>m.Listed||m.On).Select(m=>m.File+":"+m.On));
  public bool Dirty=>Spec()!=Original;
  public IEnumerable<Mod> Active=>Mods.Where(m=>m.On);
@@ -222,6 +228,7 @@ class Store {
  public void Guard(){
    if(!Fixture)foreach(string n in new[]{"bf1","bf1_no_drm","BF1OFFLINE","FrostyModManager"})
      if(Process.GetProcessesByName(n).Length>0)throw new IOException("请先关闭战地 1 和 Frosty Mod Manager，再重试。");
+   if(!Fixture&&!Same(Config,LibraryHub.Live.Active()))throw new IOException("当前模组库已在其他窗口切换，请重开管理器。");
    Regular(Config);Regular(Dir);
    if(Stamp!=Sha(Config))throw new IOException("方案配置已被其他程序修改。请刷新后再操作。");
  }
@@ -257,6 +264,7 @@ class Store {
    var doc=Js().Deserialize<Dict>(File.ReadAllText(Config));
    var packs=(Dict)GetGame(doc)["Packs"];
    packs[name]=Spec();
+   if(Independent)((Dict)GetGame(doc)["Options"])["SelectedPack"]=name;
    var json=Js().Serialize(doc);
    if((string)((Dict)GetGame(Js().Deserialize<Dict>(json))["Packs"])[name]!=Spec())throw new IOException("配置回读异常。");
    Regular(Backup);Directory.CreateDirectory(Backup);

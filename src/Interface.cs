@@ -116,7 +116,7 @@ partial class App{
    Click("Fx",()=>{settings.Effects=!settings.Effects;Effects();settings.Save();});
    Click("Audio",()=>{settings.Sound=!settings.Sound;Effects();settings.Save();});
    MakeSettings();MakeOnline();MakeAppearance();Effects();Page(0);
-   w.Loaded+=(s,e)=>{if(preview)return;Recover(false);if(settings.Auto){Page(1);RunScan();}else{if(lib.Independent&&lib.Mods.Count==0)Page(4);if(settings.Cli)CheckStartup();}};
+   w.Loaded+=(s,e)=>{if(preview)return;Recover(false);if(FirstRun.Guided){if(lib.Mods.Count==0)Page(4);return;}if(settings.Auto){Page(1);RunScan();}else{if(lib.Independent&&lib.Mods.Count==0)Page(4);if(settings.Cli)CheckStartup();}};
  }
  void Busy(bool activeJob){
    busy=activeJob;foreach(var b in nav)b.IsEnabled=!busy;

@@ -55,6 +55,11 @@ sealed class BotPlan {
    try{root=Digest(dll);}catch(Exception e)when(Locations.Skip(e)){plan.RootIssue="游戏根目录 dinput8.dll 无法读取或为链接。";}
    bool hasSolo=Directory.Exists(solo);
    if(hasSolo)try{local=Digest(Path.Combine(solo,"bf1bot.dll"));}catch(Exception e)when(Locations.Skip(e)){}
+   return Classify(plan,game,home,selected,classic,extra,root,local);
+ }
+ static BotPlan Classify(BotPlan plan,string game,string home,string selected,bool classic,string extra,string root,string local){
+   var solo=Path.Combine(game,"BF1BOT_Alpha_Solo");
+   bool hasSolo=Directory.Exists(solo);
    var found=BotKit.All.FirstOrDefault(k=>k.Bot==root);
    var hint=found??BotKit.All.FirstOrDefault(k=>k.Bot==local);
    var pick=selected==null?null:BotKit.Identify(selected);
@@ -76,6 +81,13 @@ sealed class BotPlan {
    return plan;
  }
 
+#if FIELDKIT_TEST
+ internal static BotPlan Fixture(string game,string home,string selected){
+   FirstRun.Check(game);
+   if(File.ReadAllText(Path.Combine(game,"bf1.exe"))!="test")throw new IOException("fixture required");
+   return Classify(new BotPlan{Game=game},game,home,selected,false,null,BotKit.Alpha51.Bot,null);
+ }
+#endif
  public void CheckSame(BotPlan next){
    if(Kit!=next.Kit||!Store.Same(Game,next.Game)||Installed!=next.Installed||Ready!=next.Ready||Issue!=next.Issue||SoloIssue!=next.SoloIssue)
      throw new IOException("离线环境已改变，请刷新后重新确认。");

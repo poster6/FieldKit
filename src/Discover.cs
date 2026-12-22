@@ -34,7 +34,7 @@ partial class App{
    var hint=Label("补充搜索词（可选）",12,"768D80");hint.Margin=new Thickness(11,0,0,0);hint.IsHitTestVisible=false;query.Children.Add(hint);
    keyword.TextChanged+=(s,e)=>hint.Visibility=keyword.Text==""?Visibility.Visible:Visibility.Collapsed;
    find=ActionBtn("搜索并检查更新",RunScan,true);Add(header,find,0,4);
-   webButton=ActionBtn("B 站查新",()=>Browse("search"));webButton.Margin=new Thickness(0,0,8,0);Add(header,webButton,0,3);
+   webButton=ActionBtn("B 站查新",()=>Browse(keyword.Text.Trim()==""?"authors":"search"));webButton.Margin=new Thickness(0,0,8,0);Add(header,webButton,0,3);
    cancel=ActionBtn("停止",()=>stop?.Cancel());cancel.Margin=new Thickness(8,0,0,0);cancel.Visibility=Visibility.Collapsed;Add(header,cancel,0,5);
    var body=GridOf("*,16,337");body.Margin=new Thickness(26,0,26,0);Add(root,body,1);
    var left=GridOf("*","54,3,*,42");Add(body,Card(left,0));
@@ -132,6 +132,7 @@ partial class App{
      add("来源与安装范围",17,"1B3C34",true,0);
      title("GitHub Releases");note("优先查找正式发行的附件和作者提供的版本记录。缺少发布摘要时，只提供来源链接。");
      title("B 站作者动态");note("无法联网或需要登录时，建议手动核对动态和视频简介。");
+     link("MSK 作者动态 ↗","https://space.bilibili.com/519603070/dynamic");
      link("MSK 视频与简介 ↗","https://www.bilibili.com/video/BV1nHUpzTEV8/");
      link("AI 补丁作者动态 ↗","https://space.bilibili.com/456388089/dynamic");
      title("独立方案");note("文件导入模组库，保存一份新方案。程序和安装器不会自动运行。");
@@ -159,22 +160,25 @@ partial class App{
  }
  async void RunScan(){
    if(busy)return;
+   if(openStation!=null){openStation.FocusWindow();Message("请先带回结果或关闭 B 站窗口，再发起新检索。");return;}
    if(catalog.Items.Any(x=>x.Picked)&&!Confirm("重新检索会清空本轮勾选，继续吗？"))return;
    var next=new Catalog();var term=keyword.Text.Trim();
+   bool openWeb=false;
    Busy(true);var token=stop.Token;
    try{
      var progress=new Progress<string>(Message);
      await Task.Run(()=>next.Load(settings,lib,term,m=>((IProgress<string>)progress).Report(m),token));
      var publicCount=next.Items.Count;
-     if(settings.WebCheck&&!token.IsCancellationRequested)Browse("combined",next);
      token.ThrowIfCancellationRequested();
      if(settings.Ready)connected=next.Explained>0;
-     if(next.Items.Count==0&&catalog.Items.Count>0){catalog.Log.InsertRange(0,next.Log);Message("本轮未取得结果，保留上次选单。");return;}
+     openWeb=settings.WebCheck&&BiliHealth.Current.Minutes==0;
+     if(settings.WebCheck&&!openWeb){next.BiliNotice=BiliHealth.Current.Hint;next.Log.Add(next.BiliNotice);}
+     if(next.Items.Count==0&&catalog.Items.Count>0){catalog.Log.InsertRange(0,next.Log);Message(next.BiliNotice+" 本轮未取得结果，保留上次选单。");return;}
      catalog=next;active=null;onlineTab=0;ShowItems();Effects();
-     Message("找到 "+next.Items.Count+" 项，匹配更新 "+next.Items.Count(x=>x.Update)+" 项。"+(settings.Ready&&next.Explained<publicCount?"部分未分析，已保留基础结果，详见核查记录。":next.Log.Any(x=>x.Contains("412"))?"B 站部分受限，请查看核查记录。":"请看核查记录。"));
+     Message(next.Summary(settings.Ready&&next.Explained<publicCount));
      Play(true);
-   }catch(Exception ex){Maintenance.Log(lib,"discovery",ex);Message(token.IsCancellationRequested?"已取消检索。":"查新未完成 · "+Net.Failure(ex));}
-   finally{Busy(false);}
+   }catch(Exception ex){openWeb=false;Maintenance.Log(lib,"discovery",ex);Message(token.IsCancellationRequested?"已取消检索。":"查新未完成 · "+Net.Failure(ex));}
+   finally{Busy(false);if(openWeb&&w.IsLoaded){Message("请在独立窗口核查 B 站，可继续使用本地模组和离线人机。");Browse("combined");}}
  }
  async void Install(bool import){
    if(busy)return;

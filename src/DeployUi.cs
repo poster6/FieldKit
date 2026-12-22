@@ -8,7 +8,7 @@ using Microsoft.Win32;
 namespace FieldKit {
 partial class App {
  bool deploying;
- string StarterHint()=>lib.Mods.Count==0?"点「一键部署」选择 .fbmod，也可以拖入文件。":lib.Independent?"独立模组库  ·  勾选后点「一键部署」。":"按当前勾选部署到独立的 FieldKit 方案。";
+ string StarterHint()=>lib.Mods.Count==0?"用过寒霜？点上方「第一次启动吗？」接入原方案。":lib.Independent?"独立模组库  ·  勾选后点「一键部署」。":"按当前勾选部署到独立的 FieldKit 方案。";
  async void Deploy(){
    if(busy||deploying)return;
    try{

@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using Dict=System.Collections.Generic.Dictionary<string,object>;
 namespace FieldKit{
-class Catalog {
+partial class Catalog {
  public readonly List<Entry> Items=new List<Entry>();
  public readonly List<string> Log=new List<string>();
  public int SourceCount,Explained;
@@ -72,7 +72,7 @@ class Catalog {
      }catch(Exception ex){ct.ThrowIfCancellationRequested();return new KeyValuePair<string,List<Entry>>(label+" · "+Net.Failure(ex),null);}
    }
    foreach(var p in projects)all.Add(Get(p,()=>Net.Repo(p,ct)));
-   if(!opts.WebCheck){all.Add(Get("B 站 MSK",()=>Net.Bili(false,ct)));all.Add(Get("B 站 AI 补丁",()=>Net.Bili(true,ct)));}
+   var gate=BiliHealth.Current;
    try{
      var more=await Net.Search(keyword==""?"BF1BOT in:name,description":"BF1 "+keyword+" in:name,description",ct);
      Log.Add("GitHub 仓库搜索 · "+more.Count+" 个补充项目");
@@ -82,11 +82,12 @@ class Catalog {
     Log.Add(pair.Key);if(pair.Value!=null){SourceCount++;Items.AddRange(pair.Value);}
    }
    ct.ThrowIfCancellationRequested();
+   if(!opts.WebCheck)await CheckAuthors(Net.Bili,gate,ct);
    When=DateTime.Now.ToString("MM-dd HH:mm");
    Match(db);CheckCache(db,ct);
    var unmatched=db.Mods.Where(m=>!Items.Any(x=>x.Asset!=""&&Entry.Series(x.Asset)==Entry.Series(m.File))).ToList();
    Log.Add("\n未可靠匹配发布源的本地包（不能断定已是最新版）\n"+string.Join("\n",unmatched.Select(m=>m.File+"   "+m.Version)));
-   if(opts.LookUp&&!opts.WebCheck&&unmatched.Any()){
+   if(CanLookup(opts,gate)&&unmatched.Any()){
      notify("按本机模组名称查找 B 站更新线索…");
      int done=0;
      foreach(var m in unmatched.Take(15)){
@@ -94,7 +95,7 @@ class Catalog {
          var hit=await Net.FindVideo(m,ct);
          if(hit!=null&&!Items.Any(x=>x.Page==hit.Page))Items.Add(hit);
          done++;await Task.Delay(650,ct);
-       }catch(Exception e){ct.ThrowIfCancellationRequested();Log.Add("B 站按名称查找 · "+Net.Failure(e)+"，已停止批量查询");break;}
+       }catch(Exception e){ct.ThrowIfCancellationRequested();if(BiliHealth.Restricted(e)){gate.Pause();BiliNotice=gate.Hint;}Log.Add("B 站按名称查找 · "+Net.Failure(e)+"，已停止批量查询");break;}
      }
      Log.Add("本轮 B 站按名查找 "+done+" / "+unmatched.Count+"，每次最多 15 条。");
    }

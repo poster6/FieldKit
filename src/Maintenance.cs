@@ -18,7 +18,7 @@ static class Maintenance {
    try{
      var file=Path.Combine(LogDirectory(db),DateTime.Now.ToString("yyyy-MM-dd")+".log");Store.Regular(file);
      string type=error==null?"OK":error.GetType().Name+" "+error.HResult.ToString("X8");
-     File.AppendAllText(file,DateTime.Now.ToString("HH:mm:ss")+"  0.6.1  "+area+"  "+type+Environment.NewLine,Encoding.UTF8);
+     File.AppendAllText(file,DateTime.Now.ToString("HH:mm:ss")+"  0.6.2  "+area+"  "+type+Environment.NewLine,Encoding.UTF8);
    }catch{}
  }
 }
@@ -26,7 +26,7 @@ static class Maintenance {
 // One intent per newly imported file. A crash never requires restoring the entire Frosty config.
 sealed class Batch:IDisposable {
  internal class Journal {
-   public string Game="",Id="";
+   public string Game="",Id="",Library="";
    public Dictionary<string,string> Files=new Dictionary<string,string>();
  }
  static string Location(Store db)=>Path.Combine(db.Backup,"import-pending.json");
@@ -45,11 +45,11 @@ sealed class Batch:IDisposable {
      db.Guard();
      if(!reopen){
        if(File.Exists(path))throw new IOException("有中断的安装。请在「工具与备份」中完成检查。");
-       state=new Journal{Game=db.Game,Id=Guid.NewGuid().ToString("N")};
+       state=new Journal{Game=db.Game,Library=db.Dir,Id=Guid.NewGuid().ToString("N")};
      }else{
        if(!File.Exists(path)||new FileInfo(path).Length>1048576)throw new IOException("没有可用的安装记录。");
        state=new JavaScriptSerializer().Deserialize<Journal>(File.ReadAllText(path));
-       if(state==null||!Store.Same(state.Game,db.Game)||!Regex.IsMatch(state.Id??"",@"^[a-f0-9]{32}\z")||state.Files==null)
+       if(state==null||(!string.IsNullOrEmpty(state.Library)?!Store.Same(state.Library,db.Dir):db.LinkedDir!=null)||!Store.Same(state.Game,db.Game)||!Regex.IsMatch(state.Id??"",@"^[a-f0-9]{32}\z")||state.Files==null)
          throw new IOException("安装记录与当前目录不匹配，已保留所有文件。");
      }
    }catch{Dispose();throw;}
@@ -71,7 +71,9 @@ sealed class Batch:IDisposable {
  internal string Recover(){
    if(!File.Exists(path))return "";
    int moved=0,used=0,changed=0;
-   var folder=Path.Combine(db.Game,"MOD","FieldKit下载","回滚",state.Id);
+   var folder=Store.Same(Path.GetPathRoot(db.Dir),Path.GetPathRoot(db.Game))
+     ?Path.Combine(db.Game,"MOD","FieldKit下载","回滚",state.Id)
+     :Path.Combine(db.Dir,"FieldKit回滚",state.Id);
    using(db.Writer()){
      db.Guard();
      var usedNames=new HashSet<string>(StringComparer.OrdinalIgnoreCase);

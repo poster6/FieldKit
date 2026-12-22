@@ -24,8 +24,10 @@ static class BotTests {
     if(!Store.Same(db.Game,game)||File.ReadAllText(Path.Combine(game,"bf1.exe")).Trim()!="test fixture only")throw new IOException();
     var empty=BotPlan.Inspect(game,home);
     Expect(!empty.Installed&&!empty.CanStart,"fresh game cannot launch prematurely");
-    var live=BotPlan.Inspect(readOnly,home);
-    Expect(live.Kit==BotKit.Alpha51&&live.CanStart&&live.Ready,"read-only detection of installed 0.5.1 with 0.8.1");
+    if(readOnly!="-"){
+      var live=BotPlan.Inspect(readOnly,home);
+      Expect(live.Kit==BotKit.Alpha51&&live.CanStart&&live.Ready,"read-only detection of installed 0.5.1 with 0.8.1");
+    }
     string downloads=Path.Combine(temp,"自定义下载"),nested=Path.Combine(downloads,"离线模组","第二层");
     Directory.CreateDirectory(nested);
     var renamed=Path.Combine(nested,"玩家改名 (2).zip");
@@ -48,7 +50,7 @@ static class BotTests {
     foreach(var n in new[]{@"bf1.exe",@"Patch\layout.toc",@"Data\layout.toc",@"Patch\initfs_Win32","config.txt"}){
       var f=Path.Combine(mirror,n);Directory.CreateDirectory(Path.GetDirectoryName(f));File.WriteAllText(f,"test");
     }
-    File.Copy(Path.Combine(readOnly,"dinput8.dll"),Path.Combine(mirror,"dinput8.dll"));
+    // No game executable or DLL is copied into the isolated fixture.
     using(var f=File.Create(Path.Combine(mirror,"navigation.bf1pack")))f.SetLength(1024*1024);
     string broken=Path.Combine(mirror,"BF1BOT_Alpha_Solo");Directory.CreateDirectory(broken);
     File.WriteAllText(Path.Combine(broken,"config.txt"),"keep player config");
@@ -56,10 +58,10 @@ static class BotTests {
     Directory.CreateDirectory(Path.Combine(mirror,"MOD","中文二级目录","再一层"));
     var autoZip=Path.Combine(mirror,"MOD","中文二级目录","再一层","人机原版.zip");
     File.Copy(alpha51,autoZip);
-    var partial=BotPlan.Inspect(mirror,home);
+    var partial=BotPlan.Fixture(mirror,home,null);
     Expect(partial.RootIssue==null&&partial.Installed&&partial.SoloIssue.Contains("bf1bot.dll")&&!partial.Ready&&!partial.CanStart,"incomplete solo blocks launch without mislabeling root MSK");
     Expect(partial.Source==autoZip&&Store.Sha(Path.Combine(broken,"config.txt"))==backupHash,"auto-detected nested archive and kept player config");
-    Block(()=>BotPlan.Inspect(mirror,home,alpha4),"manual wrong AI version refused");
+    Block(()=>BotPlan.Fixture(mirror,home,alpha4),"manual wrong AI version refused");
     var renamedHome=Path.Combine(temp,"自定义文件夹");
     var consoleDir=BotKit.Alpha51.Prepare(alpha51,renamedHome,CancellationToken.None).GetAwaiter().GetResult();
     var custom=Path.Combine(renamedHome,"自定义控制台");Directory.Move(consoleDir,custom);

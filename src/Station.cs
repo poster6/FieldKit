@@ -20,6 +20,8 @@ internal sealed class Station {
  internal readonly List<Entry> Found=new List<Entry>();
  internal readonly List<string> Journal=new List<string>();
  Window win;WebView2 browser;TextBlock note,address;TextBox term;Button finish;
+ internal bool Incomplete;
+ internal void FocusWindow(){if(!dead){if(win.WindowState==WindowState.Minimized)win.WindowState=WindowState.Normal;win.Activate();}}
  bool working,dead,ready;int step;
  CoreWebView2 core=>browser.CoreWebView2;
  public static bool Allowed(string raw){
@@ -146,14 +148,13 @@ internal sealed class Station {
      if(op=="clear"){
        core.Navigate("about:blank");await Task.Delay(500);if(dead)return;
        await core.Profile.ClearBrowsingDataAsync();if(dead)return;
-       Found.Clear();Journal.Clear();finish.Content="带回结果  0";
+       Found.Clear();Journal.Clear();Incomplete=false;finish.Content="带回结果  0";
        note.Text="已清除此浏览器的登录和站点数据。";return;
      }
      if(op=="login"){core.Navigate(Login);note.Text="请在 B 站官网完成登录。登录后点击「核查作者」或「搜索视频」。";return;}
-     if(op=="search"||op=="combined"){
+     if(op=="search"){
        var q=term.Text.Trim();if(q=="")q="战地1 离线人机 MOD";
-       AddRows(await Visit(Search(q),"视频搜索",run),"video");if(op=="search")return;
-       op="authors";
+       AddRows(await Visit(Search(q),"视频搜索",run),"video");return;
      }
      if(op=="page"){
        string url=core.Source,kind="";
@@ -166,18 +167,25 @@ internal sealed class Station {
        }
        if(kind=="")throw new IOException("请先进入视频搜索页，或点击 UP 主头像进入其动态页。");
        var items=await Read(url);
+       if(dead||run!=step)throw new OperationCanceledException();
        if(items.Count==0)throw new IOException("未读到公开卡片。请检查网页验证或改在浏览器中查看。");
        AddRows(items,kind);return;
      }
-     if(op=="authors"||op=="msk"){
+     if(op=="authors"||op=="combined")Incomplete=false;
+     if(op=="authors"||op=="combined"||op=="msk"){
        AddRows(await Visit(Author(owner),"MSK 动态",run),"MSK");
      }
-     if(op=="authors"||op=="ai")AddRows(await Visit(Author(AI),"AI 补丁动态",run),"AI 动态");
-   }catch(OperationCanceledException){if(!dead)note.Text="已停止，已读结果仍保留。";}
-   catch(Exception ex){if(!dead){note.Text=ex is IOException?ex.Message:"网页暂时不可用，请重试或使用系统浏览器。";if(Found.Count>0)note.Text+=" 仍可带回 "+Found.Count+" 条已读取结果。";Journal.Add("B 站网页 · "+note.Text);}}
+     if(op=="authors"||op=="combined"||op=="ai")AddRows(await Visit(Author(AI),"AI 补丁动态",run),"AI 动态");
+     if(op=="combined"){
+       var q=term.Text.Trim();if(q=="")q="战地1 离线人机 MOD";
+       AddRows(await Visit(Search(q),"视频搜索",run),"video");
+     }
+   }catch(OperationCanceledException){Incomplete=true;if(!dead)note.Text="已停止，已读结果仍保留。";}
+   catch(Exception ex){Incomplete=true;if(BiliHealth.Restricted(ex))BiliHealth.Current.Pause();if(!dead){note.Text=ex is IOException?ex.Message:"网页暂时不可用，请重试或使用系统浏览器。";if(Found.Count>0)note.Text+=" 仍可带回 "+Found.Count+" 条已读取结果。";Journal.Add("B 站网页 · "+note.Text);}}
    finally{working=false;}
  }
- public bool Open(Window parent,string query,string initial){
+ public bool Open(Window parent,string query,string initial,Action<bool> onClosed=null){
+   bool accepted=false;
    win=new Window{Title="FieldKit    /    B 站公开发布页",Owner=parent.IsVisible?parent:null,Width=Math.Min(1190,SystemParameters.WorkArea.Width-16),Height=Math.Min(846,SystemParameters.WorkArea.Height-20),MinWidth=880,MinHeight=560,WindowStartupLocation=WindowStartupLocation.CenterOwner,FontFamily=parent.FontFamily};
    var root=new DockPanel{Background=System.Windows.Media.Brushes.White};win.Content=root;
    var line=new WrapPanel{Margin=new Thickness(10,10,10,6)};
@@ -192,14 +200,20 @@ internal sealed class Station {
    btn("搜索视频",()=>_=Check("search"));btn("核查作者",()=>_=Check("authors"));btn("仅 MSK",()=>_=Check("msk"));btn("仅 AI 补丁",()=>_=Check("ai"));
    btn("读取本页",()=>_=Check("page")).ToolTip="视频搜索结果或 UP 主的动态页。其他作者仅记为线索。";btn("停止",()=>{step++;if(ready)core.Stop();});
    btn("清除会话",()=>{if(!working&&MessageBox.Show(win,"清除 FieldKit 的 B 站登录、网页数据和本窗口结果？","清除会话",MessageBoxButton.YesNo)==MessageBoxResult.Yes)_=Check("clear");});
-   finish=btn("带回结果  0",()=>{if(ready)win.DialogResult=true;});
+   finish=btn("带回结果  0",()=>{if(!ready)return;if(working)Incomplete=true;if(onClosed==null)win.DialogResult=true;else{accepted=true;win.Close();}});
    finish.Background=System.Windows.Media.Brushes.DarkSlateGray;finish.Foreground=System.Windows.Media.Brushes.White;
    address=new TextBlock{Margin=new Thickness(15,0,15,6),TextTrimming=TextTrimming.CharacterEllipsis,Text="正在初始化独立网页窗口…"};
    note=new TextBlock{Margin=new Thickness(15,9,15,9),FontSize=14,TextWrapping=TextWrapping.Wrap,Text="请在官网登录。仅带回公开标题、动态正文、日期和链接，不发送给 AI。"};
    put(address,Dock.Top);put(note,Dock.Bottom);
    browser=new WebView2{AllowExternalDrop=false};root.Children.Add(browser);
    win.Closed+=(s,e)=>{dead=true;step++;browser.Dispose();};
+#if FIELDKIT_TEST
+   if(initial=="test-modeless"){win.ShowInTaskbar=false;win.WindowStartupLocation=WindowStartupLocation.Manual;win.Left=-5000;win.ShowActivated=false;}
+#endif
    win.Loaded+=async(s,e)=>{
+#if FIELDKIT_TEST
+     if(initial=="test-modeless")return;
+#endif
      try{
        var dir=Path.Combine(Options.Home,"BiliWeb");Store.Regular(dir);
 #if FIELDKIT_TEST
@@ -242,6 +256,10 @@ internal sealed class Station {
 #if FIELDKIT_TEST
    if(initial=="qa"){win.ShowInTaskbar=false;win.ShowActivated=false;win.WindowStartupLocation=WindowStartupLocation.Manual;win.Left=-3000;}
 #endif
+   if(onClosed!=null){
+     win.Closed+=(s,e)=>onClosed(accepted);
+     win.Show();return true;
+   }
    return win.ShowDialog()==true;
  }
 }

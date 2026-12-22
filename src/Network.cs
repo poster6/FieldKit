@@ -93,7 +93,7 @@ static partial class Net {
    ServicePointManager.DefaultConnectionLimit=10;
    var h=new HttpClientHandler{UseCookies=false,AllowAutoRedirect=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate};
    var c=new HttpClient(h){Timeout=Timeout.InfiniteTimeSpan};
-   c.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.1");return c;
+   c.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.2");return c;
  }
  static readonly HttpClient Http=Client();
  public static bool RepoOK(string name)=>Regex.IsMatch(name??"",@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,70}/[A-Za-z0-9][A-Za-z0-9_.-]{0,110}$")&&!name.Contains("..");

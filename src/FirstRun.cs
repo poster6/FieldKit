@@ -28,20 +28,29 @@ static class FirstRun {
      if(File.Exists(file))File.Replace(tmp,file,tmp+".bak");else File.Move(tmp,file);
     }finally{if(File.Exists(tmp))File.Delete(tmp);}
  }
+ internal static bool Guided;
  public static bool Ready(){
-   try{var db=new Store();db.Open();Check(db.Game);return true;}catch{}
-   string found=Detect();
-   while(true){
-    string game=found;found=null;
-    if(game==null||MessageBox.Show("使用这里的战地 1 创建独立方案？\n\n"+game+"\n\n选择“否”可手动定位。不会安装或启动 Frosty 管理器。","FieldKit · 首次设置",MessageBoxButton.YesNo)!=MessageBoxResult.Yes){
-      var dlg=new OpenFileDialog{Title="选择战地 1 目录里的 bf1.exe",Filter="战地 1 |bf1.exe"};
-      if(dlg.ShowDialog()!=true)return false;
-      if(!Store.Same(Path.GetFileName(dlg.FileName),"bf1.exe"))continue;
-      game=Path.GetDirectoryName(dlg.FileName);
-    }
-    try{Create(Local,game);return true;}
-    catch(Exception e){MessageBox.Show(e.Message,"FieldKit · 无法创建本地方案");}
+   var hub=LibraryHub.Live;
+   Store original=null;string game=null;
+   try{
+     var db=new Store();db.Open();Check(db.Game);game=db.Game;original=db;
+     if(db.LinkedDir!=null)return true;
+     if(!db.Independent){
+       if(db.Mods.Count==0||db.Active.Any(m=>m.Issue=="文件缺失或集合包"))throw new IOException("原库为空或有缺失文件。");
+       return true;
+     }
+     if(db.Packs.Values.Any(x=>!String.IsNullOrEmpty(x as string))||!File.Exists(hub.Legacy))return true;
+     var source=LibraryHub.Source.Read(hub.Legacy);
+     if(!source.Packs.Keys.Any(k=>source.Enabled(k).Count>0))return true;
+   }catch(Exception ex){
+     if(original!=null&&original.Independent)return true;
+     if(original==null&&(File.Exists(hub.Index)||File.Exists(hub.Local)||File.Exists(hub.Legacy))){
+       MessageBox.Show("上次的配置未能完整打开。可以重新定位原库，配置文件会保留。\n\n"+ex.Message,"FieldKit · 检查路径");
+     }
    }
+   var guide=new SetupGuide(null,game,hub);
+   if(!guide.Run())return original!=null;
+   Guided=true;return true;
  }
 }
 }

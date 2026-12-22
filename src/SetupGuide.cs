@@ -1,0 +1,227 @@
+﻿// FieldKit · 第一作者 GPT-6.3 Astra  联合作者 开个玩啸（B 站）
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Controls;
+using Microsoft.Win32;
+namespace FieldKit {
+sealed partial class SetupGuide {
+ readonly LibraryHub hub;
+ readonly Window win;
+ readonly StackPanel body=new StackPanel();
+ readonly TextBlock title=new TextBlock(),step=new TextBlock();
+ readonly Button next,back;
+ readonly ScrollViewer scroll;
+ LibraryHub.Source source;
+ string game,chosen,folder,history;
+ int page,mode; // 0 Frosty, 1 new, 2 saved, 3 files only
+ List<string> dirs=new List<string>();
+ HashSet<string> names=new HashSet<string>();
+ static Brush Ink(string code)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString("#"+code));
+ static Button Btn(string label,Action action,bool primary=false){
+   var b=new Button{Content=label,Cursor=System.Windows.Input.Cursors.Hand,Padding=new Thickness(15,7,15,7),
+    Foreground=Ink(primary?"FFFFFF":"1A4941"),Background=Ink(primary?"155647":"FFFFFF"),BorderBrush=Ink(primary?"155647":"B6CEC8"),MinHeight=35};
+   b.Click+=(s,e)=>{try{action();}catch(Exception ex){MessageBox.Show(Window.GetWindow(b),ex.Message,"FieldKit · 请核对",MessageBoxButton.OK,MessageBoxImage.Warning);}};
+   return b;
+ }
+ internal SetupGuide(Window owner,string current,LibraryHub storage){
+   hub=storage;
+   win=new Window{Title="FieldKit  /  首次配置",Width=Math.Min(760,SystemParameters.WorkArea.Width-16),Height=Math.Min(615,SystemParameters.WorkArea.Height-25),
+     WindowStartupLocation=owner==null?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner,
+     FontFamily=new FontFamily("Microsoft YaHei UI"),FontSize=14,Background=Ink("F4F7F5")};
+   if(owner!=null)win.Owner=owner;
+   var panel=new DockPanel{Background=Ink("F4F7F5")};win.Content=panel;
+   var head=new StackPanel{Margin=new Thickness(26,17,20,18)};
+   step.Foreground=Ink("FFD18F");step.FontSize=13;step.FontWeight=FontWeights.SemiBold;
+   title.Foreground=Brushes.White;title.FontWeight=FontWeights.Bold;title.FontSize=23;title.Margin=new Thickness(0,7,0,0);
+   head.Children.Add(step);head.Children.Add(title);
+   var strip=new Border{Background=Ink("193F38"),Child=head};DockPanel.SetDock(strip,Dock.Top);panel.Children.Add(strip);
+   var foot=new DockPanel{Margin=new Thickness(26,12,26,17),LastChildFill=false};DockPanel.SetDock(foot,Dock.Bottom);panel.Children.Add(foot);
+   next=Btn("下一步",Forward,true);back=Btn("上一步",()=>{page--;Draw();});
+   var cancel=Btn("取消",()=>win.DialogResult=false);cancel.IsCancel=true;
+   next.IsDefault=true;next.Margin=new Thickness(10,0,0,0);
+   DockPanel.SetDock(next,Dock.Right);DockPanel.SetDock(cancel,Dock.Right);
+   foot.Children.Add(next);foot.Children.Add(cancel);foot.Children.Add(back);
+   body.Margin=new Thickness(26,10,26,14);
+   scroll=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};panel.Children.Add(scroll);
+   try{source=LibraryHub.Source.Read(hub.Legacy);}catch{}
+   game=current??(Locations.ValidGame(source?.Game)?source.Game:Locations.Detect());
+   chosen=source?.Selected;
+   mode=source!=null?0:1;
+   Draw();
+ }
+ TextBlock Text(string text,bool strong=false,string color=null){
+   var t=new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,FontSize=strong?16:14,FontWeight=strong?FontWeights.SemiBold:FontWeights.Normal,
+     Foreground=Ink(color??(strong?"153D35":"415E56")),Margin=new Thickness(0,strong?11:6,0,2)};
+   body.Children.Add(t);return t;
+ }
+ void Row(string path,string label,Action click){
+   var line=new DockPanel{Margin=new Thickness(0,6,0,5)};
+   var b=Btn(label,click);b.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(b,Dock.Right);line.Children.Add(b);
+   line.Children.Add(new TextBox{Text=path??"未找到",IsReadOnly=true,Padding=new Thickness(7,5,7,5),Margin=new Thickness(0,0,10,0),
+     VerticalContentAlignment=VerticalAlignment.Center,BorderBrush=Ink("CDDBD6"),ToolTip=path,TextWrapping=TextWrapping.Wrap,MaxHeight=83,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+   body.Children.Add(line);
+ }
+ ComboBox List(IEnumerable<string> entries,int selected){
+   var c=new ComboBox{Height=37,Padding=new Thickness(8,6,8,6),Margin=new Thickness(0,6,0,2),ItemsSource=entries.ToArray(),SelectedIndex=selected};
+   body.Children.Add(c);return c;
+ }
+ string Pick(string label,string filter){
+    var dlg=new OpenFileDialog{Title=label,Filter=filter,CheckFileExists=true,DereferenceLinks=false};
+    return dlg.ShowDialog(win)==true?dlg.FileName:null;
+ }
+ void PickGame(){
+   string f=Pick("选择战地 1 安装目录下的 bf1.exe","战地 1|bf1.exe");
+   if(f==null)return;
+   if(!Store.Same(Path.GetFileName(f),"bf1.exe"))throw new IOException("请选择 bf1.exe。");
+   var g=Path.GetDirectoryName(f);LibraryHub.LocalOnly(g);FirstRun.Check(g);
+   game=g;folder=null;Discover();Draw();
+ }
+ void PickConfig(){
+   string file=Pick("选择原方案配置，不会改写它","方案配置|*.json;*.json.bak;*.bak");
+   if(file==null)return;
+   var s=LibraryHub.Source.Read(file);source=s;chosen=s.Selected;
+   if(game==null&&Locations.ValidGame(s.Game))game=s.Game;
+   folder=null;Discover();Draw();
+ }
+ void PickFolder(){
+   var file=Pick("选择原寒霜程序，或实际模组库中的任意 .fbmod","寒霜管理器或模组|FrostyModManager.exe;*.fbmod|模组|*.fbmod|程序位置（仅读取目录）|*.exe");
+   if(file==null)return;
+   string d=LibraryHub.FromFile(file);
+   var files=LibraryHub.Files(d);
+   if(files.Count==0)throw new IOException("这里没有 .fbmod。请在原模组库中选择一个 .fbmod。");
+   folder=d;if(!dirs.Any(x=>Store.Same(x,d)))dirs.Insert(0,d);Draw();
+ }
+ void Discover(){
+   if(mode!=0&&mode!=3)return;
+   dirs=LibraryHub.Candidates(hub.Paths(game??""));
+   folder=null;
+   if(dirs.Count==1)folder=dirs[0];
+   else if(mode==0&&source!=null&&chosen!=null){
+     var on=source.Enabled(chosen);
+     if(on.Count>0){
+       var exact=dirs.Where(x=>{try{return on.IsSubsetOf(LibraryHub.Files(x));}catch{return false;}}).ToList();
+       if(exact.Count==1)folder=exact[0];
+     }
+   }
+ }
+ void Start(){
+   Text("选一种配置方式。完成前不会切换模组库。",true);
+   var ids=hub.History().ToList();
+   var options=new[]{"沿用寒霜方案","从零开始","打开已保存的库","仅定位模组文件"};
+   var notes=new[]{"读取原有勾选和顺序，另存一份方案。适合以前用过 Frosty 的玩家。","只需定位游戏。可以先玩离线人机，也可以稍后导入 .fbmod。","切回之前的 FIELDKIT 库或已接入的方案副本。","找不到原配置时使用。只列出文件，初始不勾选任何模组。"};
+   for(int i=0;i<options.Length;i++){
+     if(i==2&&ids.Count==0)continue;
+     int n=i;
+     var r=new RadioButton{Content=options[i],GroupName="path",FontWeight=FontWeights.SemiBold,FontSize=16,IsChecked=n==mode,
+       VerticalContentAlignment=VerticalAlignment.Center,Foreground=Ink("174C40"),Margin=new Thickness(0,14,0,0)};
+     r.Checked+=(s,e)=>mode=n;
+     body.Children.Add(r);Text(notes[i]).Margin=new Thickness(21,3,0,0);
+   }
+   Text("游戏、寒霜和 FIELDKIT 可分开存放。只使用本机普通文件夹。",false,"8B5224");
+   Text("详细步骤见程序旁的《01 第一次启动请先看.txt》。");
+ }
+ void SelectPaths(){
+   if(mode==2){
+     Text("已保存的 FIELDKIT 库",true);
+     var ids=hub.History().ToList();
+     if(ids.Count==0){Text("没有可用的库，请返回上一步。");return;}
+     var labels=new List<string>();
+     foreach(var id in ids){
+       try{var p=hub.PathFor(id);var s=LibraryHub.Source.Read(p);
+         labels.Add((id=="local"?"原独立库":File.GetLastWriteTime(p).ToString("yyyy-MM-dd HH:mm"))+"   ·   "+s.Selected+"   ·   "+(s.Linked??s.Game));}
+       catch{labels.Add("配置不可读，请核对备份");}
+     }
+     var c=List(labels,Math.Max(0,ids.IndexOf(history)));history=ids[c.SelectedIndex];
+     c.SelectionChanged+=(s,e)=>history=ids[c.SelectedIndex];
+     Text("下一步会先检查原目录是否还在，并显示当前选择。");return;
+   }
+   Text("游戏目录",true);Row(game,"选择 bf1.exe",PickGame);
+   if(mode==1){Text("独立模组库",true);Text("使用游戏目录下的 MOD\\FieldKit\\Mods。首次打开时没有模组也可以继续。");return;}
+   if(mode==0){
+     Text("寒霜配置与方案",true);Row(source?.Config,"选择配置",PickConfig);
+     if(source==null)Text("未读到标准配置。请选 %LOCALAPPDATA%\\Frosty\\manager_config.json 或有效备份，也可选原方案的 Patch\\mods.json。",false,"994C19");
+     else{
+       var keys=source.Packs.Keys.ToList();
+       var c=List(keys.Select(x=>x+"    ·    启用 "+source.Enabled(x).Count),keys.IndexOf(chosen));
+       c.SelectionChanged+=(s,e)=>{if(c.SelectedIndex>=0){chosen=keys[c.SelectedIndex];Draw();}};
+       if(source.Game!=null&&!Store.Same(source.Game,game))Text("原配置与当前游戏路径不同。请确认所选 bf1.exe 属于要使用的安装。",false,"9C511A");
+     }
+   }
+   Text("实际存放 .fbmod 的文件夹",true);
+   if(dirs.Count>1){
+     var c=List(new[]{"发现多个位置，请选择一个"}.Concat(dirs),dirs.FindIndex(x=>Store.Same(x,folder))+1);
+     c.SelectionChanged+=(s,e)=>{folder=c.SelectedIndex<1?null:dirs[c.SelectedIndex-1];Draw();};
+   }
+   Row(folder,"定位寒霜或模组",PickFolder);
+   if(folder==null)Text("选择 FrostyModManager.exe 或原库内任意一个 .fbmod，不会运行所选文件。");
+   else{
+     try{
+       names=LibraryHub.Files(folder);var summary=names.Count+" 个 .fbmod";
+       if(mode==0&&source!=null){var want=source.Enabled(chosen);summary+="    ·    已匹配启用项 "+want.Count(names.Contains)+" / "+want.Count;}
+       Text(summary,true);
+     }catch{Text("此位置无法读取，请重新选择。",false,"994C19");}
+   }
+ }
+ string targetGame,targetFolder,targetPack;
+ HashSet<string> want;
+ void Preview(){
+   if(mode==2){
+     var s=LibraryHub.Source.Read(hub.PathFor(history));
+     targetGame=s.Game;targetFolder=s.Linked??Path.Combine(targetGame,"MOD","FieldKit","Mods");targetPack=s.Selected;want=s.Enabled(targetPack);
+   }else{
+     if(mode==0&&source==null)throw new IOException("请选择寒霜配置。没有原始方案时，返回选择「仅定位模组文件」。");
+     targetGame=game;targetPack=mode==0?chosen:"FieldKit";
+     targetFolder=mode==1?null:folder;
+     want=mode==0?source.Enabled(chosen):new HashSet<string>();
+   }
+   if(!Locations.ValidGame(targetGame))throw new IOException("游戏位置无效。请确认 bf1.exe、Data 和 Patch 文件完整。");
+   if(mode!=1&&targetFolder==null)throw new IOException("请先确认模组库位置。");
+   var d=targetFolder??Path.Combine(targetGame,"MOD","FieldKit","Mods");
+   names=mode==1&&!Directory.Exists(d)?new HashSet<string>():LibraryHub.Files(d);
+   var missing=want.Where(x=>!names.Contains(x)).ToArray();
+   if(missing.Length>0&&mode==0){
+     var note="还有 "+missing.Length+" 个启用项未匹配。请核对方案和文件夹，先不要部署。\n\n"+string.Join("\n",missing.Take(6))+
+       "\n\n若原方案包含集合包或缺失文件，可返回选择「仅定位模组文件」。";
+     throw new IOException(note);
+   }
+ }
+ void Summary(){
+   Text("游戏位置",true);Text(targetGame);
+   Text("模组库  ·  "+names.Count+" 个文件",true);Text(targetFolder??Path.Combine(targetGame,"MOD","FieldKit","Mods"));
+   Text("打开「"+targetPack+"」  ·  启用 "+want.Count+" 项",true);
+   if(mode==0&&source.Game==null)Text("导入的是清单或无原路径的配置。请核对游戏与加载顺序。",false,"9C511A");
+   if(mode==0)Text("保存 "+source.Packs.Count+" 个方案的勾选与顺序副本，原寒霜配置不变。现有文件原地复用，导入新模组会向此库添加文件。");
+   if(mode==0&&source.Game!=null&&!Store.Same(targetGame,source.Game))Text("游戏位置与原配置不同，完成前请再次确认。",false,"994C19");
+   if(mode==1)Text("只使用原游戏资源时不用预装 Frosty。进入「离线人机」后按检查结果操作，缺少 MSK 时先通过作者控制台导入。");
+   if(mode==3)Text("只关联此目录，启用项需手动勾选。新导入的文件也会放在这里。");
+   if(mode==2)Text("只切换当前库。完成后请检查缺失项和冲突提示。");
+   Text("下一步怎么做",true);
+   Text(mode==1?"核对版本搭配。MSK 0.5.1 配 AI Patch 0.8.1 开发版，MSK 0.4 配 0.7.9 公开版。环境就绪后点「启动单人离线」。":"在「本地模组」检查已启用数量和加载顺序，确认后点「一键部署」，再到「离线人机」启动。");
+   Text("本次只保存库选择，不会自动部署、安装组件或启动游戏。",false,"8B5224");
+ }
+ void Forward(){
+   if(page==0){Discover();page=1;Draw();return;}
+   if(page==1){Preview();page=2;Draw();return;}
+   Preview();
+   if(mode==0&&want.Count==0&&source.Packs.Keys.Any(k=>source.Enabled(k).Count>0)&&
+      MessageBox.Show(win,"当前选择的方案没有启用任何模组，其他方案里有启用项。仍然打开空方案？","FieldKit · 检查方案",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+   string id=mode==2?history:hub.Create(targetGame,targetFolder,mode==0?source:null,targetPack);
+   hub.Activate(id);
+   win.DialogResult=true;
+ }
+ void Draw(){
+   body.Children.Clear();step.Text="FIELDKIT    /    首次配置        0"+(page+1)+"   /   03";
+   title.Text=new[]{"你之前用过寒霜管理器吗？","确认游戏和模组的位置","检查配置，准备完成"}[page];
+   back.Visibility=page==0?Visibility.Collapsed:Visibility.Visible;
+   next.Content=page==2?"完成配置":"下一步";
+   if(page==0)Start();else if(page==1)SelectPaths();else Summary();
+   scroll.ScrollToTop();
+ }
+ internal bool NewGame=>mode==1;
+ internal bool Run()=>win.ShowDialog()==true;
+}
+}
