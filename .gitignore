@@ -1,0 +1,14 @@
+/FieldKit.exe
+*.pdb
+*.log
+*.zip
+*.user
+*.fbmod
+*.json
+.vs/
+obj/
+bin/
+Backups/
+BiliWeb/
+Logs/
+ModData/

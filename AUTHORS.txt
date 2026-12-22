@@ -1,0 +1,17 @@
+FieldKit · 战地 1 离线模组管理器
+0.4.2 预览版
+
+第一作者　GPT-6.3 Astra
+联合作者　开个玩啸（B 站）
+
+项目主页　https://github.com/poster6/FieldKit
+反馈问题　https://github.com/poster6/FieldKit/issues
+
+玩家自制的非官方离线工具。游戏、Frosty、第三方模组与服务的名称及相关权利归各自权利人所有。
+
+随附的三个 Microsoft WebView2 组件为 1.0.4402.50 版。
+Microsoft.Web.WebView2.Core.dll
+Microsoft.Web.WebView2.Wpf.dll
+WebView2Loader.dll
+
+原始许可与声明随包保留在 third-party/WebView2 目录中。上述项目署名不适用于这些组件。

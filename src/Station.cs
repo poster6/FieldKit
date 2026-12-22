@@ -1,0 +1,247 @@
+﻿// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+namespace FieldKit{
+internal sealed class Station {
+ const string owner="519603070"; // BV1nHUpzTEV8 的发布者
+ const string AI="456388089";
+ const string Login="https://passport.bilibili.com/login";
+ static string Author(string id)=>"https://space.bilibili.com/"+id+"/dynamic";
+ static string Search(string q)=>"https://search.bilibili.com/video?keyword="+Uri.EscapeDataString(q);
+ internal readonly List<Entry> Found=new List<Entry>();
+ internal readonly List<string> Journal=new List<string>();
+ Window win;WebView2 browser;TextBlock note,address;TextBox term;Button finish;
+ bool working,dead,ready;int step;
+ CoreWebView2 core=>browser.CoreWebView2;
+ public static bool Allowed(string raw){
+    return Uri.TryCreate(raw,UriKind.Absolute,out var u)&&u.Scheme=="https"&&u.IsDefaultPort&&u.UserInfo==""&&
+      new[]{"passport.bilibili.com","www.bilibili.com","search.bilibili.com","space.bilibili.com","t.bilibili.com"}.Contains(u.Host);
+ }
+ internal class Row { public string id="",title="",date="",body="",uid="",up=""; }
+ static string Plain(string input,int size)=>Net.Clean(input??"",size);
+ internal static Entry Parse(Row r,string source){
+   if(r==null)return null;
+   bool video=source=="video";
+   bool clip=Regex.IsMatch(r.id??"",@"^BV[A-Za-z0-9]{10}\z");
+   bool feed=!video&&r.id=="feed"&&(source=="MSK"||source=="AI 动态"||Regex.IsMatch(source,@"^UP \d{1,20}\z"));
+   if(video&&!clip||!video&&!clip&&!feed&&!Regex.IsMatch(r.id??"",@"^\d{8,24}\z"))return null;
+   string body=Plain(r.body,1200),title=Plain(r.title,120);
+   if(video&&title.Length<2||!video&&body.Length<4)return null;
+   string raw=title+" "+body;
+   string data=Regex.Replace(raw,@"(?i)https?://\S+"," ");
+   string subject=title==""?data:title;
+   if(Regex.IsMatch(subject,@"(?i)(?:战地|战场|优质战士|\bbf|battlefield)\s*(?:[23456Ⅴ五六]|2042|1942|V\b)")&&!Regex.IsMatch(subject,@"(?i)(?:战地|bf|battlefield)\s*(?:一|1(?!\d))"))return null;
+   bool msk=video?r.uid==owner:source=="MSK",ai=video?r.uid==AI:source=="AI 动态";
+   if(!video&&!Regex.IsMatch(data,@"(?i)战地|人机|离线|bf1|battlefield|bot\b|msk|配备|sparta|ai\s*补丁|v0\.\d+\.\d+"))return null;
+   var ver=Regex.Matches(data,@"(?i)(?<![a-z0-9.])v?(\d{1,2}\.\d{1,3}\.\d{1,3})(?![a-z0-9]|\.\d)").Cast<Match>()
+      .Select(x=>x.Groups[1].Value).Distinct().ToList();
+   bool component=(msk||ai)&&!Regex.IsMatch(data,"转发动态|转载|求助|旧版回顾")&&
+     Regex.IsMatch(data,msk?@"(?i)msk|bf1_retail_bot|sparta|离线人机|离线版|bf1\s*人机":@"(?i)ai[- _]*(patch|补丁|优化)|bf1bot|优化补丁|人机优化");
+   var shortVer=Regex.Matches(data,@"(?i)v(\d{1,2}\.\d{1,3})(?![\d.]|\.\d)").Cast<Match>().Select(x=>x.Groups[1].Value).Distinct().ToList();
+   string tag=ver.Count==1&&shortVer.Count==0?"v"+ver[0]:ver.Count==0&&shortVer.Count==1?"v"+shortVer[0]:"待核实";
+   if(component&&ai){
+     var release=Regex.Match(title,@"(?i)(?:人机优化|ai[- _]*(?:patch|补丁|优化)|优化补丁)\s*[:：-]?\s*v?(\d{1,2}\.\d{1,3}\.\d{1,3})(?![\d.])");
+     if(release.Success&&Regex.IsMatch(title,@"适配|基于|兼容")&&!Regex.IsMatch(title,@"回退|旧版|测试失败"))tag="v"+release.Groups[1].Value;
+   }
+   if(ai&&component&&Regex.IsMatch(subject,@"(?i)bf1bot[-_ ]*ai[-_ ]*\d")&&!Regex.IsMatch(subject,@"(?i)msk|离线人机"))component=false;
+   string page=clip?"https://www.bilibili.com/video/"+r.id+"/":feed?Author(msk?owner:ai?AI:source.Substring(3)):"https://t.bilibili.com/"+r.id;
+   return new Entry{Origin="B 站",Repo=component?(msk?"MSK":"AI 动态"):video?"B 站视频":source+" · 线索",Kind=component?"核心":"模组",
+     Title=video?title:source+"   /   "+Plain(title==""?body:title,62),Body=video?title:Plain(raw,1200),Intro=video?"UP 主   "+Plain(r.up,44)+(component?"   ·   已核对作者 UID":"   ·   视频线索"):Plain(Regex.Replace(body,@"(?i)https?://\S+","[链接]"),155),
+     Tag=tag,Date=Plain(r.date,24).TrimStart('·',' '),Page=page,
+     Notes="",Verdict="待核实"};
+ }
+ // Only read rendered public cards on a specific, verified author or video-search page.
+ const string Extract=@"(()=>{
+ const out=[], seen=new Set(), shown=e=>e&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden',
+ text=(e,n=1200)=>shown(e)?(e.innerText||'').trim().slice(0,n):'',
+ path=a=>{try{return new URL(a.href,location.href)}catch{return null}};
+ const strip=s=>s.replace(/^\/(?:zh-Hans|zh-Hant|en|zh-CN|zh-TW)(?=\/)/i,'');
+ if(location.origin==='https://search.bilibili.com'&&/^\/(video|all)\/?$/.test(strip(location.pathname))){
+   for(const a of document.querySelectorAll('a[href*=""/video/BV""]')){
+     let u=path(a),m=u&&u.hostname==='www.bilibili.com'&&strip(u.pathname).match(/^\/video\/(BV[a-zA-Z0-9]{10})(?:\/|$)/);
+     if(!m||seen.has(m[1])||!shown(a))continue;
+     const card=a.closest('.bili-video-card, .video-list-item, .video-item')||a;
+     const title=text(card.querySelector('h3, .title, .bili-video-card__info--tit'),120)||text(a.querySelector('h3'),120);
+     if(!title)continue;
+     const link=card.querySelector('a[href*=""space.bilibili.com/""]'),url=link&&path(link),uid=url&&url.hostname==='space.bilibili.com'&&strip(url.pathname).match(/^\/(\d+)\/?$/);
+     seen.add(m[1]);out.push({id:m[1],title,uid:uid?uid[1]:'',up:text(link,72).split('\n')[0],date:text(card.querySelector('.bili-video-card__info--date'),24)});
+     if(out.length>=20)break;
+   }
+ }else if(location.origin==='https://space.bilibili.com'&&/^\/\d+\/dynamic\/?$/.test(strip(location.pathname))){
+   for(const el of document.querySelectorAll('.bili-dyn-list__item')){
+     const card=el.querySelector('.bili-dyn-item')||el;
+     if(!shown(card)||card.querySelector('.bili-dyn-content__forw__orig, .bili-dyn-content__orig .bili-dyn-orig-author'))continue;
+     const a=card.querySelector('.bili-dyn-time a, a.bili-dyn-time, a[href*=""t.bilibili.com/""], a[href*=""/opus/""]');
+     const m=(a?.href||'').match(/(?:t\.bilibili\.com\/|\/opus\/)(\d+)/);
+     const link=card.querySelector('a.bili-dyn-card-video, a[href*=""/video/BV""]'),u=link&&path(link);
+     const bv=u&&u.hostname==='www.bilibili.com'&&strip(u.pathname).match(/^\/video\/(BV[a-zA-Z0-9]{10})(?:\/|$)/);
+     const title=text(card.querySelector('.dyn-card-opus__title,.bili-dyn-card-video__title'),120);
+     const id=bv?.[1]||card.getAttribute('data-did')||el.getAttribute('data-did')||m?.[1]||'feed';
+     const body=text(card.querySelector('.dyn-card-opus__summary,.bili-dyn-card-video__desc'))||text(card.querySelector('.bili-dyn-content__orig__desc,.bili-dyn-content__rich,.bili-rich-text,.bili-dyn-content__orig__major .bili-dyn-card-video__title,.bili-dyn-content__orig__major,.bili-dyn-content'));
+     const key=id==='feed'?title+body.slice(0,100):id;
+     if(!id||!body||seen.has(key)||/仅粉丝可见|专属动态|充电专属|仅自己可见/.test(text(card)))continue;
+     seen.add(key);out.push({id,title,body,date:text(card.querySelector('.bili-dyn-time'),24)});
+     if(out.length>=12)break;
+   }
+ }
+ return out;
+})()";
+ static bool Same(string a,string b){
+   if(!Allowed(a)||!Allowed(b))return false;
+   var u=new Uri(a);var v=new Uri(b);
+   string norm(Uri x)=>Regex.Replace(x.AbsolutePath.TrimEnd('/'),@"^/(?:zh-Hans|zh-Hant|en|zh-CN|zh-TW)(?=/)","",RegexOptions.IgnoreCase);
+   return u.Host==v.Host&&norm(u)==norm(v)&&(v.Host!="search.bilibili.com"||u.Query==v.Query);
+ }
+ async Task<List<Row>> Read(string target){
+   if(!Same(core.Source,target))return new List<Row>();
+   string json=await core.ExecuteScriptAsync(Extract);
+   if(dead||!Same(core.Source,target)||json==null||json.Length>90000)return new List<Row>();
+   return Net.Json().Deserialize<List<Row>>(json)??new List<Row>();
+ }
+ async Task<List<Row>> Visit(string url,string what,int run){
+   note.Text="正在打开"+what+"，等待网页显示…";
+   bool done=false;int code=0;
+   EventHandler<CoreWebView2NavigationCompletedEventArgs> completed=(s,e)=>{done=true;code=e.HttpStatusCode;};
+   var c=core;c.NavigationCompleted+=completed;
+   try{
+     c.Navigate(url);
+     for(int i=0;i<35;i++){
+       await Task.Delay(500);
+       if(dead||step!=run)throw new OperationCanceledException();
+       if(code>=400)throw new IOException(what+"返回 HTTP "+code+"，请在页面查看提示。");
+       if(!done&&i<6)continue;
+       var rows=await Read(url);
+       if(dead||step!=run)throw new OperationCanceledException();
+       if(rows.Count>0)return rows;
+     }
+     throw new IOException(what+"尚无可读取条目。请登录、完成网页验证或检查页面后重试。");
+   }finally{if(!dead)c.NavigationCompleted-=completed;}
+ }
+ internal static bool Duplicate(Entry a,Entry b)=>a.Page==b.Page&&(!a.Page.StartsWith("https://space.bilibili.com/")||a.Title==b.Title&&a.Body==b.Body);
+ void AddRows(List<Row> rows,string kind){
+   int count=0;
+   foreach(var row in rows){
+     var e=Parse(row,kind);
+     if(e==null||Found.Any(x=>Duplicate(x,e)))continue;
+     Found.Add(e);count++;
+   }
+   string msg=(kind=="video"?"视频搜索":kind)+" · 新增 "+count+" 条，累计 "+Found.Count+" 条。";
+   Journal.Add("B 站网页 · "+msg);note.Text=msg+" 只对明确的组件版本作比较。";
+   finish.Content="带回结果  "+Found.Count;
+ }
+ async Task Check(string op){
+   if(!ready||dead)return;
+   if(working){note.Text="正在等待网页。可点击「停止」后切换操作。";return;}
+   int run=++step;working=true;
+   try{
+     if(op=="clear"){
+       core.Navigate("about:blank");await Task.Delay(500);if(dead)return;
+       await core.Profile.ClearBrowsingDataAsync();if(dead)return;
+       Found.Clear();Journal.Clear();finish.Content="带回结果  0";
+       note.Text="已清除此浏览器的登录和站点数据。";return;
+     }
+     if(op=="login"){core.Navigate(Login);note.Text="请在 B 站官网完成登录。登录后点击「核查作者」或「搜索视频」。";return;}
+     if(op=="search"||op=="combined"){
+       var q=term.Text.Trim();if(q=="")q="战地1 离线人机 MOD";
+       AddRows(await Visit(Search(q),"视频搜索",run),"video");if(op=="search")return;
+       op="authors";
+     }
+     if(op=="page"){
+       string url=core.Source,kind="";
+       if(Same(url,Author(AI)))kind="AI 动态";
+       else if(Same(url,Author(owner)))kind="MSK";
+       else if(Allowed(url)&&new Uri(url).Host=="search.bilibili.com")kind="video";
+       else if(Allowed(url)&&new Uri(url).Host=="space.bilibili.com"){
+         var match=Regex.Match(new Uri(url).AbsolutePath,@"^/(?:[a-zA-Z-]+/)?(\d{1,20})/dynamic/?$");
+         if(match.Success)kind="UP "+match.Groups[1].Value;
+       }
+       if(kind=="")throw new IOException("请先进入视频搜索页，或点击 UP 主头像进入其动态页。");
+       var items=await Read(url);
+       if(items.Count==0)throw new IOException("未读到公开卡片。请检查网页验证或改在浏览器中查看。");
+       AddRows(items,kind);return;
+     }
+     if(op=="authors"||op=="msk"){
+       AddRows(await Visit(Author(owner),"MSK 动态",run),"MSK");
+     }
+     if(op=="authors"||op=="ai")AddRows(await Visit(Author(AI),"AI 补丁动态",run),"AI 动态");
+   }catch(OperationCanceledException){if(!dead)note.Text="已停止，已读结果仍保留。";}
+   catch(Exception ex){if(!dead){note.Text=ex is IOException?ex.Message:"网页暂时不可用，请重试或使用系统浏览器。";if(Found.Count>0)note.Text+=" 仍可带回 "+Found.Count+" 条已读取结果。";Journal.Add("B 站网页 · "+note.Text);}}
+   finally{working=false;}
+ }
+ public bool Open(Window parent,string query,string initial){
+   win=new Window{Title="FieldKit    /    B 站公开发布页",Owner=parent.IsVisible?parent:null,Width=Math.Min(1190,SystemParameters.WorkArea.Width-16),Height=Math.Min(846,SystemParameters.WorkArea.Height-20),MinWidth=880,MinHeight=560,WindowStartupLocation=WindowStartupLocation.CenterOwner,FontFamily=parent.FontFamily};
+   var root=new DockPanel{Background=System.Windows.Media.Brushes.White};win.Content=root;
+   var line=new WrapPanel{Margin=new Thickness(10,10,10,6)};
+   Action<UIElement,Dock> put=(x,d)=>{DockPanel.SetDock(x,d);root.Children.Add(x);};
+   put(line,Dock.Top);
+   term=new TextBox{Text=query==""?"战地1 离线人机 MOD":query,MaxLength=60,Width=190,Height=32,Padding=new Thickness(6),VerticalContentAlignment=VerticalAlignment.Center};
+   Button btn(string s,Action click){
+     var b=new Button{Content=s,Height=32,Padding=new Thickness(8,0,8,0),Margin=new Thickness(3,0,3,4),Cursor=System.Windows.Input.Cursors.Hand};
+     b.Click+=(a,e)=>click();line.Children.Add(b);return b;
+   }
+   btn("官网登录",()=>_=Check("login"));line.Children.Add(term);
+   btn("搜索视频",()=>_=Check("search"));btn("核查作者",()=>_=Check("authors"));btn("仅 MSK",()=>_=Check("msk"));btn("仅 AI 补丁",()=>_=Check("ai"));
+   btn("读取本页",()=>_=Check("page")).ToolTip="视频搜索结果或 UP 主的动态页。其他作者仅记为线索。";btn("停止",()=>{step++;if(ready)core.Stop();});
+   btn("清除会话",()=>{if(!working&&MessageBox.Show(win,"清除 FieldKit 的 B 站登录、网页数据和本窗口结果？","清除会话",MessageBoxButton.YesNo)==MessageBoxResult.Yes)_=Check("clear");});
+   finish=btn("带回结果  0",()=>{if(ready)win.DialogResult=true;});
+   finish.Background=System.Windows.Media.Brushes.DarkSlateGray;finish.Foreground=System.Windows.Media.Brushes.White;
+   address=new TextBlock{Margin=new Thickness(15,0,15,6),TextTrimming=TextTrimming.CharacterEllipsis,Text="正在初始化独立网页窗口…"};
+   note=new TextBlock{Margin=new Thickness(15,9,15,9),FontSize=14,TextWrapping=TextWrapping.Wrap,Text="请在官网登录。仅带回公开标题、动态正文、日期和链接，不发送给 AI。"};
+   put(address,Dock.Top);put(note,Dock.Bottom);
+   browser=new WebView2{AllowExternalDrop=false};root.Children.Add(browser);
+   win.Closed+=(s,e)=>{dead=true;step++;browser.Dispose();};
+   win.Loaded+=async(s,e)=>{
+     try{
+       var dir=Path.Combine(Options.Home,"BiliWeb");Store.Regular(dir);
+#if FIELDKIT_TEST
+       if(initial=="qa")dir=Path.Combine(Path.GetTempPath(),"FieldKit-QA-"+Guid.NewGuid().ToString("N"));
+#endif
+       var env=await CoreWebView2Environment.CreateAsync(null,dir);
+       if(dead)return;
+       await browser.EnsureCoreWebView2Async(env);if(dead)return;
+       var c=core;c.Settings.AreDevToolsEnabled=false;c.Settings.AreHostObjectsAllowed=false;
+       c.Settings.IsWebMessageEnabled=false;c.Settings.IsPasswordAutosaveEnabled=false;c.Settings.IsGeneralAutofillEnabled=false;
+       c.Settings.AreDefaultContextMenusEnabled=false;c.IsMuted=true;
+       c.NavigationStarting+=(a,n)=>{if(!Allowed(n.Uri)&&n.Uri!="about:blank"){n.Cancel=true;note.Text="已拦截非 B 站导航。";}};
+       c.SourceChanged+=(a,n)=>{var src=c.Source;address.Text=Allowed(src)?new Uri(src).GetLeftPart(UriPartial.Path)+"   ·   独立会话，登录仅保存在本机":"未打开站点";};
+       c.NewWindowRequested+=(a,n)=>{n.Handled=true;if(n.IsUserInitiated&&Allowed(n.Uri)&&!working)c.Navigate(n.Uri);};
+       c.DownloadStarting+=(a,n)=>n.Cancel=true;
+       c.PermissionRequested+=(a,n)=>n.State=CoreWebView2PermissionState.Deny;
+       c.LaunchingExternalUriScheme+=(a,n)=>n.Cancel=true;
+       ready=true;
+#if FIELDKIT_TEST
+       if(initial=="qa"){
+         await Check("search");Console.Error.WriteLine(note.Text);
+         Console.Error.WriteLine("Verified cards "+Found.Count(x=>x.Kind=="核心"));
+         var collection=new Catalog{When=DateTime.Now.ToString("MM-dd HH:mm"),SourceCount=1};collection.Items.AddRange(Found);
+         File.WriteAllText("work/qa4videos.json",Net.Json().Serialize(collection));
+         await Check("login");await Task.Delay(5200);
+         Console.Error.WriteLine("login test "+address.Text+" "+core.DocumentTitle);
+         await Check("clear");Console.Error.WriteLine(note.Text);
+         Console.Error.WriteLine("after clear="+Found.Count);
+         if(Found.Count!=0)throw new Exception("clear failed");
+         if(!dead)win.DialogResult=true;return;
+       }
+#endif
+       await Check(initial);
+     }catch(Exception ex){if(!dead){
+#if FIELDKIT_TEST
+         if(initial=="qa"){Console.Error.WriteLine(ex);win.Close();return;}
+#endif
+         MessageBox.Show(win,"无法初始化 B 站窗口。请检查 Microsoft Edge WebView2 运行时及随附的 DLL。其他功能可照常使用。\n"+ex.GetType().Name);win.Close();}}
+   };
+#if FIELDKIT_TEST
+   if(initial=="qa"){win.ShowInTaskbar=false;win.ShowActivated=false;win.WindowStartupLocation=WindowStartupLocation.Manual;win.Left=-3000;}
+#endif
+   return win.ShowDialog()==true;
+ }
+}
+}
