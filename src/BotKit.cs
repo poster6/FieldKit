@@ -57,31 +57,23 @@ sealed class BotKit {
    }
    throw new IOException("不是已核对的 AI Patch 原包。支持 0.8.1 开发包和 0.7.9 公开包。请勿重打包。");
  }
- public string Locate(string game,string home,string selected){
-   if(selected!=null&&Identify(selected)==this)return selected;
-   foreach(var dir in new[]{Path.Combine(home,Folder),Path.Combine(game,Folder),Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Folder)}){
-     if(!Directory.Exists(dir))continue;
-     try{Verify(dir);return dir;}catch(IOException){}catch(UnauthorizedAccessException){}
-   }
-   foreach(var folder in new[]{AppDomain.CurrentDomain.BaseDirectory,Path.Combine(game,"MOD"),Path.Combine(game,"MOD","FieldKit下载")}){
-     if(!Directory.Exists(folder))continue;
-     Store.Regular(folder);
-     foreach(var path in Directory.EnumerateFiles(folder,Folder+"*.zip").Take(10))
-       try{if(Identify(path)==this)return path;}catch(IOException){}
-   }
-   return null;
- }
  public async Task<string> Prepare(string src,string home,CancellationToken token){
    if(src!=null&&Directory.Exists(src)){Verify(src);return src;}
    Store.Regular(home);Directory.CreateDirectory(home);
    var target=Path.Combine(home,Folder);
-   if(Directory.Exists(target)){Verify(target);return target;}
+   if(Directory.Exists(target)){
+     try{Verify(target);return target;}
+     catch(Exception e)when(Locations.Skip(e)){
+       target=Path.Combine(home,Folder+"-verified-"+Zip.Substring(0,10));
+       if(Directory.Exists(target)){Verify(target);return target;}
+     }
+   }
    byte[] bytes;
    if(src==null){
      if(Url==null)throw new IOException("请选择与 0.5.1 配套的 0.8.1 开发版原包。");
      System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
      using(var http=new HttpClient{Timeout=TimeSpan.FromMinutes(4),MaxResponseContentBufferSize=Bytes}){
-      http.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.0");
+      http.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.1");
       using(var response=await http.GetAsync(Url,token).ConfigureAwait(false)){
        response.EnsureSuccessStatusCode();
        bytes=await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);

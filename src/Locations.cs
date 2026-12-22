@@ -1,0 +1,144 @@
+﻿// FieldKit · 第一作者 GPT-6.3 Astra  联合作者 开个玩啸（B 站）
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+namespace FieldKit {
+static class Locations {
+ internal static bool Skip(Exception e)=>e is IOException||e is UnauthorizedAccessException||e is System.Security.SecurityException||e is ArgumentException||e is NotSupportedException;
+ static string Local(string path){
+   try{
+     if(string.IsNullOrWhiteSpace(path)||!Regex.IsMatch(path,@"^[a-zA-Z]:[\\/]"))return null;
+     path=Path.GetFullPath(path);
+     if(new DriveInfo(Path.GetPathRoot(path)).DriveType==DriveType.Network)return null;
+     Store.Regular(path);
+     return Directory.Exists(path)?new DirectoryInfo(path).FullName:null;
+   }catch(Exception e)when(Skip(e)){return null;}
+ }
+ static string Reg(string key,string name){
+   try{return Registry.GetValue(key,name,null) as string;}catch(Exception e)when(Skip(e)){return null;}
+ }
+ internal static IEnumerable<string> Libraries(string steam){
+   var list=new List<string>();
+   var root=Local(steam);
+   if(root==null)return list;
+   list.Add(root);
+   try{
+     var path=Path.Combine(root,"steamapps","libraryfolders.vdf");Store.Regular(path);
+     if(File.Exists(path)&&new FileInfo(path).Length<1048576)
+       foreach(Match m in Regex.Matches(File.ReadAllText(path),"(?im)^\\s*\"(?:path|[0-9]+)\"\\s+\"([^\"]+)\"")){
+         var dir=Local(m.Groups[1].Value.Replace(@"\\",@"\"));
+         if(dir!=null)list.Add(dir);
+       }
+   }catch(Exception e)when(Skip(e)){}
+   return list.Distinct(StringComparer.OrdinalIgnoreCase);
+ }
+ internal static bool ValidGame(string path){
+   try{
+     if(Local(path)==null)return false;
+     FirstRun.Check(path);return true;
+   }catch(Exception e)when(Skip(e)){return false;}
+ }
+ internal static string Detect(){
+   for(var d=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);d!=null;d=d.Parent)
+     if(ValidGame(d.FullName))return d.FullName;
+   var roots=new List<string>();
+   foreach(var key in new[]{@"HKEY_LOCAL_MACHINE\SOFTWARE\EA Games\Battlefield 1",@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\EA Games\Battlefield 1"})
+     roots.Add(Reg(key,"Install Dir"));
+   foreach(var s in new[]{Reg(@"HKEY_CURRENT_USER\Software\Valve\Steam","SteamPath"),Reg(@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam","InstallPath"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Steam")})
+     foreach(var lib in Libraries(s))roots.Add(Path.Combine(lib,"steamapps","common","Battlefield 1"));
+   foreach(var d in DriveInfo.GetDrives()){
+     try{
+       if(d.DriveType!=DriveType.Fixed||!d.IsReady)continue;
+       foreach(var rel in new[]{@"SteamLibrary\steamapps\common",@"Program Files (x86)\Steam\steamapps\common",@"Program Files\EA Games",@"Program Files (x86)\Origin Games","Games","EA Games"})
+         roots.Add(Path.Combine(d.Name,rel,"Battlefield 1"));
+     }catch(Exception e)when(Skip(e)){}
+   }
+   return roots.Distinct(StringComparer.OrdinalIgnoreCase).FirstOrDefault(ValidGame);
+ }
+ internal sealed class Scan {
+   public string Source,Original;
+   public bool Other,Rejected,Limited;
+   int hashes,trees;
+   readonly Dictionary<string,int> seen=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+   readonly BotKit kit;
+   readonly bool needOriginal;
+   bool Done=>Source!=null&&(!needOriginal||Original!=null);
+   internal Scan(BotKit k,bool want){kit=k;needOriginal=want;}
+   void Candidate(string file){
+     if(!Store.Same(Path.GetExtension(file),".zip"))return;
+     var f=new FileInfo(file);
+     if((f.Attributes&(FileAttributes.ReparsePoint|FileAttributes.Offline))!=0)return;
+     if(needOriginal&&Original==null&&f.Length>0&&Regex.IsMatch(f.Name,@"^BF1BOT_5161504_Alpha_v0\.5\.1\s*(?:\(\d+\))?\.zip$",RegexOptions.IgnoreCase))Original=file;
+     if(Source!=null)return;
+     bool named=f.Name.StartsWith(kit.Folder,StringComparison.OrdinalIgnoreCase);
+     if(!BotKit.All.Any(k=>f.Length==k.Bytes)){if(named)Rejected=true;return;}
+     if(hashes>=24){Limited=true;return;}
+     hashes++;
+     try{
+       var match=BotKit.Identify(file);
+       if(match==kit)Source=file;else Other=true;
+     }catch(IOException){if(named||f.Length==kit.Bytes)Rejected=true;}
+   }
+   void Controller(string path){
+     if(Source!=null||!File.Exists(Path.Combine(path,"VERSION")))return;
+     string server=Path.Combine(path,"gui","server.py");
+     Store.Regular(server);if(!File.Exists(server))return;
+     if(trees>=12){Limited=true;return;}
+     trees++;
+     try{kit.Verify(path);Source=path;}
+     catch(Exception e)when(Skip(e)){if(Path.GetFileName(path).StartsWith(kit.Folder,StringComparison.OrdinalIgnoreCase))Rejected=true;}
+   }
+   internal void Search(string path,int depth,bool narrow=false){
+     if(Done)return;
+     var root=Local(path);
+     if(root==null)return;
+     var q=new Queue<Tuple<string,int>>();q.Enqueue(Tuple.Create(root,0));
+     int dirs=0,items=0;
+     while(q.Count>0&&!Done){
+       var next=q.Dequeue();string dir=next.Item1;int at=next.Item2;
+       int prior;if(seen.TryGetValue(dir,out prior)&&prior>=depth-at)continue;seen[dir]=depth-at;
+       if(++dirs>120){Limited=true;return;}
+       try{
+         Store.Regular(dir);
+         Controller(dir);
+         if(Done)return;
+         foreach(var p in Directory.EnumerateFileSystemEntries(dir)){
+           if(++items>4500){Limited=true;return;}
+           try{
+             var attr=File.GetAttributes(p);
+             if((attr&(FileAttributes.ReparsePoint|FileAttributes.Offline|FileAttributes.System))!=0)continue;
+             if((attr&FileAttributes.Directory)==0){Candidate(p);if(Done)return;continue;}
+             if(at>=depth)continue;
+             string n=Path.GetFileName(p);
+             if(narrow&&at==0&&!Regex.IsMatch(n,@"bf1|battlefield|fieldkit|战地|模组|补丁|msk|bot|^mods?$|人机|离线",RegexOptions.IgnoreCase))continue;
+             if(Regex.IsMatch(n,@"^(?:Data|Patch|ModData.*|BF1BOT_Alpha_Solo|\.git|node_modules|AppData|work|EAAntiCheat)$",RegexOptions.IgnoreCase))continue;
+             if(q.Count<160)q.Enqueue(Tuple.Create(p,at+1));else Limited=true;
+           }catch(Exception e)when(Skip(e)){Limited=true;}
+         }
+       }catch(Exception e)when(Skip(e)){Limited=true;}
+     }
+   }
+ }
+ internal static Scan Find(BotKit k,string game,string home,string selected,string extra,bool needOriginal){
+   var s=new Scan(k,needOriginal);
+   if(selected!=null){
+     if(BotKit.Identify(selected)!=k)throw new IOException("所选控制台与 MSK 版本不匹配。");
+     s.Source=selected;
+   }
+   var app=AppDomain.CurrentDomain.BaseDirectory;
+   if(extra!=null)s.Search(extra,5);
+   foreach(var d in new[]{home,game,app})s.Search(Path.Combine(d,k.Folder),0);
+   var mod=Path.Combine(game,"MOD");
+   s.Search(Path.Combine(mod,"bf1_retail_bot"),0);
+   s.Search(app,2);s.Search(game,0);s.Search(Path.Combine(mod,"FieldKit下载"),1);
+   s.Search(home,2);s.Search(mod,4);s.Search(game,2);
+   var down=Reg(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders","{374DE290-123F-4565-9164-39C4925E467B}");
+   s.Search(down??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),3,true);
+   s.Search(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),2,true);
+   return s;
+ }
+}
+}

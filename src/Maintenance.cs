@@ -18,7 +18,7 @@ static class Maintenance {
    try{
      var file=Path.Combine(LogDirectory(db),DateTime.Now.ToString("yyyy-MM-dd")+".log");Store.Regular(file);
      string type=error==null?"OK":error.GetType().Name+" "+error.HResult.ToString("X8");
-     File.AppendAllText(file,DateTime.Now.ToString("HH:mm:ss")+"  0.6.0  "+area+"  "+type+Environment.NewLine,Encoding.UTF8);
+     File.AppendAllText(file,DateTime.Now.ToString("HH:mm:ss")+"  0.6.1  "+area+"  "+type+Environment.NewLine,Encoding.UTF8);
    }catch{}
  }
 }

@@ -16,16 +16,7 @@ static class FirstRun {
      if(!File.Exists(file)||new FileInfo(file).Length==0)throw new IOException("请先修复游戏，缺少或为空的文件 "+part);
    }
  }
- static string Detect(){
-   for(var d=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);d!=null;d=d.Parent)
-     if(File.Exists(Path.Combine(d.FullName,"bf1.exe")))return d.FullName;
-   foreach(var d in DriveInfo.GetDrives().Where(x=>x.DriveType==DriveType.Fixed))
-    foreach(string path in new[]{@"SteamLibrary\steamapps\common",@"Program Files (x86)\Steam\steamapps\common",@"Program Files\EA Games",@"Program Files (x86)\Origin Games"}){
-      string root=Path.Combine(d.Name,path,"Battlefield 1");
-      if(File.Exists(Path.Combine(root,"bf1.exe")))return root;
-    }
-   return null;
- }
+ static string Detect()=>Locations.Detect();
  internal static void Create(string file,string game){
     Check(game);Store.Regular(file);
     var dir=Path.Combine(game,"MOD","FieldKit","Mods");Store.Regular(dir);
@@ -38,7 +29,7 @@ static class FirstRun {
     }finally{if(File.Exists(tmp))File.Delete(tmp);}
  }
  public static bool Ready(){
-   try{new Store().Open();return true;}catch{}
+   try{var db=new Store();db.Open();Check(db.Game);return true;}catch{}
    string found=Detect();
    while(true){
     string game=found;found=null;

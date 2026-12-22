@@ -26,6 +26,56 @@ static class BotTests {
     Expect(!empty.Installed&&!empty.CanStart,"fresh game cannot launch prematurely");
     var live=BotPlan.Inspect(readOnly,home);
     Expect(live.Kit==BotKit.Alpha51&&live.CanStart&&live.Ready,"read-only detection of installed 0.5.1 with 0.8.1");
+    string downloads=Path.Combine(temp,"自定义下载"),nested=Path.Combine(downloads,"离线模组","第二层");
+    Directory.CreateDirectory(nested);
+    var renamed=Path.Combine(nested,"玩家改名 (2).zip");
+    File.Copy(alpha51,renamed);File.Copy(alpha4,Path.Combine(downloads,"旧版.zip"));
+    var wrong=Path.Combine(downloads,BotKit.Alpha51.Folder+".zip");
+    using(var f=File.Create(wrong))f.SetLength(BotKit.Alpha51.Bytes);
+    var scan=new Locations.Scan(BotKit.Alpha51,false);
+    scan.Search(downloads,1);
+    Expect(scan.Source==null&&scan.Rejected&&scan.Other,"wrong version and same-size bogus ZIP rejected");
+    var matched=BotPlan.Inspect(game,home,null,false,downloads);
+    Expect(matched.Source==renamed&&!matched.CanStart,"renamed current ZIP wins among mixed versions");
+    string steam=Path.Combine(temp,"Steam"),apps=Path.Combine(steam,"steamapps");
+    Directory.CreateDirectory(apps);
+    File.WriteAllText(Path.Combine(apps,"libraryfolders.vdf"),"\"libraryfolders\"\n{\n\"0\"\n{\n\"path\"  \""+game.Replace(@"\",@"\\")+"\"\n}\n}");
+    Expect(Locations.Libraries(steam).Contains(game)&&Locations.ValidGame(game)&&!Locations.ValidGame(downloads),"custom Steam library and game layout");
+    var solo=Path.Combine(temp,"BF1BOT_Alpha_Solo");Directory.CreateDirectory(solo);
+    var issue=BotPlan.CheckSolo(solo,BotKit.Alpha51);
+    Expect(new[]{"bf1bot.dll","dinput8.dll","config.txt","navigation.bf1pack"}.All(n=>issue.Contains(n)),"separate missing solo filenames");
+    var mirror=Path.Combine(temp,"游戏副本");Directory.CreateDirectory(mirror);
+    foreach(var n in new[]{@"bf1.exe",@"Patch\layout.toc",@"Data\layout.toc",@"Patch\initfs_Win32","config.txt"}){
+      var f=Path.Combine(mirror,n);Directory.CreateDirectory(Path.GetDirectoryName(f));File.WriteAllText(f,"test");
+    }
+    File.Copy(Path.Combine(readOnly,"dinput8.dll"),Path.Combine(mirror,"dinput8.dll"));
+    using(var f=File.Create(Path.Combine(mirror,"navigation.bf1pack")))f.SetLength(1024*1024);
+    string broken=Path.Combine(mirror,"BF1BOT_Alpha_Solo");Directory.CreateDirectory(broken);
+    File.WriteAllText(Path.Combine(broken,"config.txt"),"keep player config");
+    var backupHash=Store.Sha(Path.Combine(broken,"config.txt"));
+    Directory.CreateDirectory(Path.Combine(mirror,"MOD","中文二级目录","再一层"));
+    var autoZip=Path.Combine(mirror,"MOD","中文二级目录","再一层","人机原版.zip");
+    File.Copy(alpha51,autoZip);
+    var partial=BotPlan.Inspect(mirror,home);
+    Expect(partial.RootIssue==null&&partial.Installed&&partial.SoloIssue.Contains("bf1bot.dll")&&!partial.Ready&&!partial.CanStart,"incomplete solo blocks launch without mislabeling root MSK");
+    Expect(partial.Source==autoZip&&Store.Sha(Path.Combine(broken,"config.txt"))==backupHash,"auto-detected nested archive and kept player config");
+    Block(()=>BotPlan.Inspect(mirror,home,alpha4),"manual wrong AI version refused");
+    var renamedHome=Path.Combine(temp,"自定义文件夹");
+    var consoleDir=BotKit.Alpha51.Prepare(alpha51,renamedHome,CancellationToken.None).GetAwaiter().GetResult();
+    var custom=Path.Combine(renamedHome,"自定义控制台");Directory.Move(consoleDir,custom);
+    var tree=new Locations.Scan(BotKit.Alpha51,false);tree.Search(renamedHome,2);
+    Expect(tree.Source==custom,"renamed extracted controller verified");
+    File.WriteAllText(Path.Combine(custom,"extra.py"),"test");
+    var invalid=new Locations.Scan(BotKit.Alpha51,false);invalid.Search(renamedHome,2);
+    Expect(invalid.Source==null,"modified controller not selected");
+    Directory.Move(custom,consoleDir);
+    var repaired=BotKit.Alpha51.Prepare(alpha51,renamedHome,CancellationToken.None).GetAwaiter().GetResult();
+    Expect(repaired!=consoleDir&&File.Exists(Path.Combine(consoleDir,"extra.py")),"corrupt cache kept, verified ZIP staged separately");
+    var statePath=Path.Combine(temp,"state.json");File.WriteAllText(statePath,"{\"launch_profile\":\"none\",\"game_dir\":\"old\"}");
+    var beforeHash=Store.Sha(statePath);
+    using(var state=new SessionProfile(statePath,game,"none"))Expect(!File.ReadAllText(statePath).Contains("\"old\""),"temporary correction of stale game path");
+    Expect(Store.Sha(statePath)==beforeHash,"original console path restored");
+
     var original=Path.Combine(temp,"controller",".gui_state.json");Directory.CreateDirectory(Path.GetDirectoryName(original));
     foreach(var src in new[]{alpha4,alpha51}){
      var kit=BotKit.Identify(src);string id=kit.Version+" ";

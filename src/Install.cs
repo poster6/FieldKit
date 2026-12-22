@@ -174,7 +174,7 @@ class InstallJob : IDisposable {
  public string Record(){
    if(!Directory.Exists(Folder))return "";
    string p=Path.Combine(Folder,"下载记录_"+DateTime.Now.ToString("HHmmss")+"_"+Guid.NewGuid().ToString("N").Substring(0,5)+".txt");
-   var text="FieldKit 0.6.0  ·  "+DateTime.Now+"\r\n新方案  "+(NewName==""?"未生成":NewName)+"\r\n未执行安装器或生成 ModData。\r\n\r\n"+string.Join("\r\n\r\n",Results);
+   var text="FieldKit 0.6.1  ·  "+DateTime.Now+"\r\n新方案  "+(NewName==""?"未生成":NewName)+"\r\n未执行安装器或生成 ModData。\r\n\r\n"+string.Join("\r\n\r\n",Results);
    using(var f=new FileStream(p,FileMode.CreateNew,FileAccess.Write))using(var w=new StreamWriter(f,Encoding.UTF8))w.Write(text);
    return p;
  }

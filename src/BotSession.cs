@@ -18,44 +18,66 @@ sealed class BotPlan {
    if(new FileInfo(path).Length>128*1024*1024)throw new IOException("组件大小异常，请核对文件。");
    return Store.Sha(path);
  }
- static bool Present(string root,string item,long min=1){
-   var file=Path.Combine(root,item);Store.Regular(file);
-   return File.Exists(file)&&new FileInfo(file).Length>=min;
+ public string RootIssue,SoloIssue,SourceHint;
+ static string CheckFile(string path,string expected=null,long min=1){
+   var file=Path.GetFileName(path);
+   try{
+     Store.Regular(path);
+     if(!File.Exists(path))return "缺少 "+file;
+     if(new FileInfo(path).Length<min)return file+" 为空或不完整";
+     if(expected!=null){
+       string actual=Digest(path);
+       if(actual!=expected){
+         foreach(var k in BotKit.All){
+           if(actual==k.Bot)return file+" 检测到 MSK "+k.Msk+"，版本不匹配";
+           if(actual==k.Ai)return file+" 检测到 AI Patch "+k.Version+"，版本不匹配";
+         }
+         return file+" 与已支持版本不符";
+       }
+     }
+     return null;
+   }catch(Exception e)when(Locations.Skip(e)){return file+" 无法读取或为链接";}
  }
- public static BotPlan Inspect(string game,string home,string selected=null,bool classic=false){
+ static string Issues(string prefix,params string[] checks){
+   var list=checks.Where(s=>s!=null).ToArray();
+   return list.Length==0?null:prefix+string.Join("，",list)+"。";
+ }
+ internal static string CheckSolo(string solo,BotKit kit){
+   return Issues("BF1BOT_Alpha_Solo 内",CheckFile(Path.Combine(solo,"bf1bot.dll"),kit.Bot),
+     CheckFile(Path.Combine(solo,"dinput8.dll"),kit.Ai),CheckFile(Path.Combine(solo,"config.txt")),
+     CheckFile(Path.Combine(solo,"navigation.bf1pack"),null,1024*1024));
+ }
+ public static BotPlan Inspect(string game,string home,string selected=null,bool classic=false,string extra=null){
    FirstRun.Check(game);
    var plan=new BotPlan{Game=game};
-   var solo=Path.Combine(game,"BF1BOT_Alpha_Solo");
-   string root=Digest(Path.Combine(game,"dinput8.dll"));
+   string solo=Path.Combine(game,"BF1BOT_Alpha_Solo"),dll=Path.Combine(game,"dinput8.dll");
+   string root=null,local=null;
+   try{root=Digest(dll);}catch(Exception e)when(Locations.Skip(e)){plan.RootIssue="游戏根目录 dinput8.dll 无法读取或为链接。";}
+   bool hasSolo=Directory.Exists(solo);
+   if(hasSolo)try{local=Digest(Path.Combine(solo,"bf1bot.dll"));}catch(Exception e)when(Locations.Skip(e)){}
    var found=BotKit.All.FirstOrDefault(k=>k.Bot==root);
+   var hint=found??BotKit.All.FirstOrDefault(k=>k.Bot==local);
    var pick=selected==null?null:BotKit.Identify(selected);
-   var mod=Path.Combine(game,"MOD","bf1_retail_bot");
-   Store.Regular(mod);
-   const string archive="BF1BOT_5161504_Alpha_v0.5.1.zip";
-   foreach(string dir in new[]{mod,Path.Combine(game,"MOD"),AppDomain.CurrentDomain.BaseDirectory}){
-     if(Present(dir,archive)){plan.Original=Path.Combine(dir,archive);break;}
-   }
-   if(found!=null&&pick!=null&&pick!=found)throw new IOException("所选控制台与本机 MSK 不配套，未更改任何组件。");
-   plan.Kit=found??pick??(classic&&plan.Original==null?BotKit.Alpha4:BotKit.Alpha51);
-   plan.Source=plan.Kit.Locate(game,home,selected);
+   if(hint!=null&&pick!=null&&pick!=hint)throw new IOException("所选控制台与检测到的 MSK "+hint.Msk+" 不配套，未更改组件。");
+   plan.Kit=hint??pick??(classic?BotKit.Alpha4:BotKit.Alpha51);
+   var scan=Locations.Find(plan.Kit,game,home,selected,extra,found==null&&plan.Kit==BotKit.Alpha51);
+   plan.Source=scan.Source;plan.Original=scan.Original;
+   plan.SourceHint=(scan.Rejected?"发现未通过校验的候选文件。":"")+(scan.Other?"发现了另一版本的 AI 包。":"")+(scan.Limited?"部分位置未查完，可指定更小的文件夹。":"");
    plan.Installed=found!=null;
    if(found==null){
-    if(root!=null||Directory.Exists(solo)||Present(game,"navigation.bf1pack"))
-     plan.Issue="发现其他版本或残留组件。请在原控制台核对版本，FieldKit 不会覆盖。";
-    return plan;
-   }
-   if(!Present(game,"navigation.bf1pack",1024*1024)||!Present(game,"config.txt"))
-     plan.Issue="MSK 资源或配置不完整，请从作者控制台检查安装。";
-   else if(Directory.Exists(solo)){
-     string bot=Digest(Path.Combine(solo,"bf1bot.dll")),ai=Digest(Path.Combine(solo,"dinput8.dll"));
-     if(bot!=found.Bot||ai!=found.Ai||!Present(solo,"config.txt")||!Present(solo,"navigation.bf1pack",1024*1024))
-       plan.Issue="已有单人目录与当前组合不符或不完整。请在原控制台修复，避免覆盖存档。";
-     else plan.Ready=true;
-   }
+     if(root!=null)plan.RootIssue="游戏根目录 dinput8.dll 与支持的 MSK 版本不符。";
+     else if(plan.RootIssue==null&&(hasSolo||File.Exists(Path.Combine(game,"navigation.bf1pack"))))
+       plan.RootIssue="检测到既有组件，但游戏根目录缺少 MSK 的 dinput8.dll。请确认游戏位置。";
+   }else plan.RootIssue=Issues("游戏根目录内",CheckFile(Path.Combine(game,"navigation.bf1pack"),null,1024*1024),CheckFile(Path.Combine(game,"config.txt")));
+   if(hasSolo)plan.SoloIssue=CheckSolo(solo,plan.Kit);
+   else if(File.Exists(solo))plan.SoloIssue="存在同名文件 BF1BOT_Alpha_Solo，无法创建单人目录。";
+   plan.Issue=plan.RootIssue??plan.SoloIssue;
+   plan.Ready=hasSolo&&plan.Installed&&plan.Issue==null;
    return plan;
  }
+
  public void CheckSame(BotPlan next){
-   if(Kit!=next.Kit||!Store.Same(Game,next.Game)||Installed!=next.Installed||Ready!=next.Ready||Issue!=next.Issue)
+   if(Kit!=next.Kit||!Store.Same(Game,next.Game)||Installed!=next.Installed||Ready!=next.Ready||Issue!=next.Issue||SoloIssue!=next.SoloIssue)
      throw new IOException("离线环境已改变，请刷新后重新确认。");
  }
 }
@@ -72,7 +94,7 @@ sealed class SessionProfile:IDisposable {
     original=Store.Sha(path);
     dict=Net.Json().Deserialize<Dict>(File.ReadAllText(path));
     if(dict==null)throw new IOException("无法读取控制台配置。");
-    if(dict.ContainsKey("launch_profile")&&(dict["launch_profile"] as string)==profile)return;
+    if(dict.ContainsKey("launch_profile")&&(dict["launch_profile"] as string)==profile&&dict.ContainsKey("game_dir")&&Store.Same(dict["game_dir"] as string,game))return;
    }
    dict["game_dir"]=game;dict["launch_profile"]=profile;
    string tmp=path+"."+Guid.NewGuid().ToString("N");

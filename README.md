@@ -2,13 +2,13 @@
 
 **第一作者　GPT-6.3 Astra**　　**联合作者　开个玩啸（B 站）**
 
-## 0.6.0 R2 预览版
+## 0.6.1 预览版
 
-**[下载 Windows x64 便携版](https://github.com/poster6/FieldKit/releases/download/v0.6.0-preview-r2/FieldKit-0.6.0-preview-r2-win-x64.zip)**　·　[更新说明与校验文件](https://github.com/poster6/FieldKit/releases/tag/v0.6.0-preview-r2)　·　[使用说明](使用说明.txt)
+**[下载 Windows x64 便携版](https://github.com/poster6/FieldKit/releases/download/v0.6.1-preview/FieldKit-0.6.1-preview-win-x64.zip)**　·　[更新说明与校验文件](https://github.com/poster6/FieldKit/releases/tag/v0.6.1-preview)　·　[使用说明](使用说明.txt)
 
 完整解压后打开 `FieldKit.exe`。GitHub 的 Source code 压缩包供编译使用。此预览版已通过隔离测试，启动流程使用模拟调用，尚未验证进入实际对局。
 
-![离线人机页示例，使用演示模组库](docs/离线人机界面示例.png)
+![上一版离线人机页示例，使用演示模组库](docs/离线人机界面示例.png)
 
 选择 **离线人机 → 启动单人离线** 可以从 FieldKit 调用配套的 BF1BOT AI Patch。首次安装仍需从作者取得 MSK 并在作者控制台确认导入。原游戏资源无需 Frosty，加载 .fbmod 时可自动构建 ModData。
 
@@ -17,6 +17,16 @@
 感谢 [bili_19547018715](https://space.bilibili.com/519603070) 制作 MSK 离线人机模组，让玩家能在战地 1 里体验单人对局。感谢 [林-hanhan](https://space.bilibili.com/456388089) 开发 [BF1BOT AI Patch](https://github.com/moom1zzziii-glitch/bf1_bot-Optimize) 和参数控制台，改进人机行为和对局设置。两项作品均由原作者独立制作和维护。
 
 从「在线发现 → 搜索并检查更新 → 组件」查看版本。点击「查看核查记录」了解各来源的访问情况。未能核实版本时请到作者动态确认。
+
+## 新版的自动定位
+
+打开「离线人机」即可检查。首次定位会读取 Steam 自定义游戏库和常见 EA 安装路径。已有可用方案时优先保留原路径。
+
+- 自动查找已安装的控制台和匹配的 AI 原始 ZIP，覆盖程序目录、游戏目录、MOD、FieldKit 缓存、下载和桌面的常用位置。文件改名后仍按内容校验。没有搜到时，点「指定查找目录」即可在其他文件夹内继续查找。
+- MSK 基础文件与 BF1BOT_Alpha_Solo 分开检查。看到缺失项或版本冲突，请先备份，按提示用匹配版本的作者控制台修复。检测不会覆盖单人目录或存档。
+- 扫描限定本地范围、层数与文件数量，跳过链接和无法访问的位置。指定的目录仅用于本次会话，最多向下查找五层。
+
+本轮通过 55 项离线检查，包含改名 ZIP、多个版本混放、缺失文件、校验失败和配置恢复。使用实际安装做只读识别，启动测试使用模拟调用。上图为上一版界面示例。
 
 ## 单人离线
 
