@@ -1,4 +1,4 @@
-﻿// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
+// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
 using System;
 using System.Linq;
 using System.IO;
@@ -225,7 +225,7 @@ partial class App{
     }
     string report;
     try{report=job.Record();}catch(Exception ex){Maintenance.Log(lib,"install.record",ex);report="未能保存下载记录。";}
-    string outcome=(job.NewName!=""?"已新建 "+job.NewName+"，请在 Frosty 重新构建。\n":token.IsCancellationRequested?"已取消，未新建方案。\n":"未新建方案。\n")+
+    string outcome=(job.NewName!=""?"已新建 "+job.NewName+"，请在本地方案页点击「一键部署」。\n":token.IsCancellationRequested?"已取消，未新建方案。\n":"未新建方案。\n")+
       "新方案导入 "+(job.NewName==""?0:job.Imported.Count)+" 个，失败或中断 "+job.Failed+" 项。"+(recovery==""?"":"\n"+recovery);
     Message(outcome.Replace("\n"," "));onlineTab=0;ShowItems();Play(true);
     MessageBox.Show(w,outcome+"\n\n"+string.Join("\n",picks.Take(index).Select(x=>Net.Trim(x.Title,27)+"  ·  "+x.Action).Take(8))+"\n\n"+report,"FieldKit · 下载结果");

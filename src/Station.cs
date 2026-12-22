@@ -1,4 +1,4 @@
-﻿// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
+// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,6 +13,7 @@ namespace FieldKit{
 internal sealed class Station {
  const string owner="519603070"; // BV1nHUpzTEV8 的发布者
  const string AI="456388089";
+ internal static string AuthorId(bool ai)=>ai?AI:owner;
  const string Login="https://passport.bilibili.com/login";
  static string Author(string id)=>"https://space.bilibili.com/"+id+"/dynamic";
  static string Search(string q)=>"https://search.bilibili.com/video?keyword="+Uri.EscapeDataString(q);
@@ -48,8 +49,8 @@ internal sealed class Station {
    var shortVer=Regex.Matches(data,@"(?i)v(\d{1,2}\.\d{1,3})(?![\d.]|\.\d)").Cast<Match>().Select(x=>x.Groups[1].Value).Distinct().ToList();
    string tag=ver.Count==1&&shortVer.Count==0?"v"+ver[0]:ver.Count==0&&shortVer.Count==1?"v"+shortVer[0]:"待核实";
    if(component&&ai){
-     var release=Regex.Match(title,@"(?i)(?:人机优化|ai[- _]*(?:patch|补丁|优化)|优化补丁)\s*[:：-]?\s*v?(\d{1,2}\.\d{1,3}\.\d{1,3})(?![\d.])");
-     if(release.Success&&Regex.IsMatch(title,@"适配|基于|兼容")&&!Regex.IsMatch(title,@"回退|旧版|测试失败"))tag="v"+release.Groups[1].Value;
+     var release=Regex.Match(subject,@"(?i)(?:人机优化|ai[- _]*(?:patch|补丁|优化)|优化补丁)\s*[:：-]?\s*v?(\d{1,2}\.\d{1,3}\.\d{1,3})(?![\d.])");
+     if(Regex.IsMatch(subject,@"适配|基于|兼容"))tag=release.Success&&!Regex.IsMatch(subject,@"回退|旧版|测试失败")?"v"+release.Groups[1].Value:"待核实";
    }
    if(ai&&component&&Regex.IsMatch(subject,@"(?i)bf1bot[-_ ]*ai[-_ ]*\d")&&!Regex.IsMatch(subject,@"(?i)msk|离线人机"))component=false;
    string page=clip?"https://www.bilibili.com/video/"+r.id+"/":feed?Author(msk?owner:ai?AI:source.Substring(3)):"https://t.bilibili.com/"+r.id;

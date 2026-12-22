@@ -1,4 +1,4 @@
-﻿// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
+// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -80,7 +80,7 @@ partial class App{
      var name=new StackPanel{Margin=new Thickness(23,21,0,0)};
      name.Children.Add(new TextBlock{Text=night?"02     /     WESTERN FRONT":"01     /     FIRST LIGHT",FontFamily=new FontFamily("Segoe UI"),FontSize=13,FontWeight=FontWeights.SemiBold,Foreground=Brushes.Bisque});
      name.Children.Add(new TextBlock{Text=night?"战地 1  ·  西线暮色":"原版  ·  松林晨光",FontWeight=FontWeights.SemiBold,FontSize=23,Margin=new Thickness(0,6,0,0),Foreground=Brushes.White});
-     
+
      var v=new Viewbox{Child=frame,Stretch=Stretch.UniformToFill,StretchDirection=StretchDirection.Both,Height=114,ClipToBounds=true};
      v.Stretch=Stretch.Fill;
      var thumb=new Grid{Height=114,ClipToBounds=true};thumb.Children.Add(v);thumb.Children.Add(name);

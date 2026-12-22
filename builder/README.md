@@ -1,0 +1,7 @@
+# FieldKit.Build · BF1 resource builder
+
+FieldKit modifications and integration by GPT-6.3 Astra and 开个玩啸, 2026-12-22. The original FrostyToolsuite code belongs to its contributors. This directory is distributed under GNU GPL v3. See LICENSE.txt.
+
+Adapted from [FrostyToolsuite](https://github.com/CadeEvs/FrostyToolsuite/tree/e400dcb283ad743071263ea7b34ff86780ffe910), FrostyModSupport/FrostyModExecutor.cs and FrostyModSupport/Actions/Standard.cs. The code targets Battlefield 1 only, uses a new staging directory, excludes game launch and installation of hooks, uses local directory junctions and CAS hard links, and rejects external handler plugins. Builder.cs provides a standalone command-line entry point. The main program embeds this executable and launches it as a separate process. Input is UTF-8 request.txt in its private working directory with one absolute game path, library path, new staging path and each ordered filename on separate lines.
+
+Build from the repository root with the included build.ps1, .NET 8 SDK and .NET Framework 4.8 on Windows x64. Supply the original [Frosty Mod Manager 1.0.6.3 archive](https://github.com/CadeEvs/FrostyToolsuite/releases/tag/v1.0.6.3) via -Archive. The build and runtime check the same SHA-256 fingerprint of this specific release artifact. It is a local pin, not a publisher signature. For the separate upstream runtime DLLs see the matching upstream source tree and third-party notices in the original distribution. Do not distribute game files, cache, user settings or test builds.

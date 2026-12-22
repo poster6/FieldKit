@@ -1,4 +1,4 @@
-﻿// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
+// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
 using System;
 using System.IO;
 using System.Linq;
@@ -18,7 +18,7 @@ static class Maintenance {
    try{
      var file=Path.Combine(LogDirectory(db),DateTime.Now.ToString("yyyy-MM-dd")+".log");Store.Regular(file);
      string type=error==null?"OK":error.GetType().Name+" "+error.HResult.ToString("X8");
-     File.AppendAllText(file,DateTime.Now.ToString("HH:mm:ss")+"  0.4.2  "+area+"  "+type+Environment.NewLine,Encoding.UTF8);
+     File.AppendAllText(file,DateTime.Now.ToString("HH:mm:ss")+"  0.6.0  "+area+"  "+type+Environment.NewLine,Encoding.UTF8);
    }catch{}
  }
 }

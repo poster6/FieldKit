@@ -1,4 +1,4 @@
-﻿// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
+// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
 using System;
 using System.IO;
 using System.Linq;

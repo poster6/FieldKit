@@ -1,4 +1,4 @@
-﻿// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
+// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -25,7 +25,7 @@ partial class App{
  Grid[] pages;int page;
  bool busy;
  CancellationTokenSource stop;
- Button[] nav=new Button[4];
+ Button[] nav=new Button[5];
  TextBox endpoint,model,sources;
  PasswordBox password;
  CheckBox auto,lookup;
@@ -78,6 +78,7 @@ partial class App{
    if(!preview&&settings.Effects)trans.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(prior,p*116,TimeSpan.FromMilliseconds(210)){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}});
    Animate(pages[p]);
    if(p==1){ShowItems();RefreshPick();}
+   if(p==4)ShowBots();
  }
  Button ActionBtn(string text,Action run,bool green=false){
    var b=new Button{Content=text,VerticalAlignment=Center,Padding=new Thickness(13,0,13,0)};
@@ -102,11 +103,11 @@ partial class App{
  static TextBox Input(string value,int height=36)=>new TextBox{Text=value,Height=height,Padding=new Thickness(9,5,9,5),VerticalContentAlignment=Center,Foreground=B("23483D"),BorderBrush=B("CBD9D1"),FontSize=14};
  void Setup(){
    El<Grid>("Hero").Children.Insert(1,planes);
-   pages=new[]{El<Grid>("LocalPage"),El<Grid>("Online"),El<Grid>("Settings"),El<Grid>("Appearance")};
+   pages=new[]{El<Grid>("LocalPage"),El<Grid>("Online"),El<Grid>("Settings"),El<Grid>("Appearance"),El<Grid>("Bots")};
    for(int i=0;i<nav.Length;i++){
      int index=i;var b=nav[i]=ActionBtn("",()=>Page(index));
-     var line=Horizontal();var icon=new TextBlock{FontFamily=new FontFamily("Segoe MDL2 Assets"),Text=new[]{"\uE8B7","\uE774","\uE713","\uE790"}[i],VerticalAlignment=Center,Margin=new Thickness(0,0,8,0)};
-     line.Children.Add(icon);line.Children.Add(new TextBlock{Text=new[]{"本地模组","在线发现","AI 设置","外观与账号"}[i]});
+     var line=Horizontal();var icon=new TextBlock{FontFamily=new FontFamily("Segoe MDL2 Assets"),Text=new[]{"\uE8B7","\uE774","\uE713","\uE790","\uE7FC"}[i],VerticalAlignment=Center,Margin=new Thickness(0,0,8,0)};
+     line.Children.Add(icon);line.Children.Add(new TextBlock{Text=new[]{"本地模组","在线发现","AI 设置","外观与账号","离线人机"}[i]});
      b.Content=line;b.FontWeight=FontWeights.SemiBold;b.FontSize=14;b.BorderThickness=new Thickness(0);b.Height=46;b.Width=116;
      El<StackPanel>("Navigate").Children.Add(b);
    }
@@ -115,7 +116,7 @@ partial class App{
    Click("Fx",()=>{settings.Effects=!settings.Effects;Effects();settings.Save();});
    Click("Audio",()=>{settings.Sound=!settings.Sound;Effects();settings.Save();});
    MakeSettings();MakeOnline();MakeAppearance();Effects();Page(0);
-   w.Loaded+=(s,e)=>{if(preview)return;Recover(false);if(settings.Auto){Page(1);RunScan();}else if(settings.Cli)CheckStartup();};
+   w.Loaded+=(s,e)=>{if(preview)return;Recover(false);if(settings.Auto){Page(1);RunScan();}else{if(lib.Independent&&lib.Mods.Count==0)Page(4);if(settings.Cli)CheckStartup();}};
  }
  void Busy(bool activeJob){
    busy=activeJob;foreach(var b in nav)b.IsEnabled=!busy;

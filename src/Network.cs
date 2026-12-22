@@ -1,4 +1,4 @@
-﻿// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
+// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
 using System;
 using System.Linq;
 using System.Text;
@@ -93,7 +93,7 @@ static partial class Net {
    ServicePointManager.DefaultConnectionLimit=10;
    var h=new HttpClientHandler{UseCookies=false,AllowAutoRedirect=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate};
    var c=new HttpClient(h){Timeout=Timeout.InfiniteTimeSpan};
-   c.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.4.2");return c;
+   c.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.0");return c;
  }
  static readonly HttpClient Http=Client();
  public static bool RepoOK(string name)=>Regex.IsMatch(name??"",@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,70}/[A-Za-z0-9][A-Za-z0-9_.-]{0,110}$")&&!name.Contains("..");
@@ -182,28 +182,27 @@ static partial class Net {
    return Children(data,"items").Where(x=>Regex.IsMatch(Val(x,"name")+" "+Val(x,"description"),"(?i)bf1|battlefield ?1|战地 ?1"))
      .Select(x=>Val(x,"full_name")).Where(RepoOK).Where(s=>!Known.Contains(s,StringComparer.OrdinalIgnoreCase)).Take(3).ToList();
  }
- public static async Task<List<Entry>> Bili(bool ai,CancellationToken ct){
-   string id="456388089";
-   if(!ai){
-    var video=Json().Deserialize<Dict>(await Text("https://api.bilibili.com/x/web-interface/view?bvid=BV1nHUpzTEV8",ct));
-    if(Val(video,"code")!="0")throw new IOException("视频访问受限 "+Val(video,"code"));
-    id=Val(((Dict)video["data"])["owner"] as Dict,"mid");
-    if(!Regex.IsMatch(id,@"^\d+$"))throw new IOException("无法识别作者");
-   }
-   var resp=Json().Deserialize<Dict>(await Text("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?host_mid="+id,ct));
+ internal static List<Entry> DynamicFeed(bool ai,Dict resp){
    if(Val(resp,"code")!="0")throw new IOException("动态受限 "+Val(resp,"code"));
+   Func<Dict,string,Dict> obj=(d,k)=>d!=null&&d.ContainsKey(k)?d[k] as Dict:null;
    var items=new List<Entry>();
-   foreach(var el in Children(resp["data"] as Dict,"items")){
-     var mods=el["modules"] as Dict;var dy=mods["module_dynamic"] as Dict;
-     var desc=dy.ContainsKey("desc")?dy["desc"] as Dict:null;string body=Val(desc,"text");
-     var post=Val(el,"id_str");
-     if(!Regex.IsMatch(body,@"(?i)bf1|战地|人机|Alpha|bot|配备")||!Regex.IsMatch(post,@"^\d+$"))continue;
-     var version=Regex.Match(body,@"(?i)\bv?0\.\d+\.\d+\b").Value;
-     long time;long.TryParse(Val(mods["module_author"] as Dict,"pub_ts"),out time);
-     items.Add(new Entry{Repo=ai?"AI 动态":"MSK",Title=ai?"AI 补丁 · 作者动态":"MSK · 作者动态",Origin="B 站",Kind="核心",Tag=version,Body=Trim(body,1300),Intro=Clean(body,170),Page="https://t.bilibili.com/"+post,Date=time>0?DateTimeOffset.FromUnixTimeSeconds(time).LocalDateTime.ToString("yyyy-MM-dd"):""});
-     if(items.Count==2)break;
+   foreach(var el in Children(obj(resp,"data"),"items")){
+     var modules=obj(el,"modules");var author=obj(modules,"module_author");
+     if(Val(author,"mid")!=Station.AuthorId(ai)||Val(el,"type")=="DYNAMIC_TYPE_FORWARD")continue;
+     var dy=obj(modules,"module_dynamic");var archive=obj(obj(dy,"major"),"archive");
+     string title=Val(archive,"title"),body=Val(obj(dy,"desc"),"text");
+     if(title.Length>0)body=title+" "+body+" "+Val(archive,"desc");
+     var row=new Station.Row{id=Val(el,"id_str"),title=title,body=body};
+     long time;if(long.TryParse(Val(author,"pub_ts"),out time)&&time>0&&time<253402300800L)
+       row.date=DateTimeOffset.FromUnixTimeSeconds(time).LocalDateTime.ToString("yyyy-MM-dd");
+     var entry=Station.Parse(row,ai?"AI 动态":"MSK");
+     if(entry!=null)items.Add(entry);
    }
    return items;
+ }
+ public static async Task<List<Entry>> Bili(bool ai,CancellationToken ct){
+   var result=await Text("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?host_mid="+Station.AuthorId(ai),ct);
+   return DynamicFeed(ai,Json().Deserialize<Dict>(result));
  }
  public static string Query(Mod m){
    string name=m.Name.Contains("再平衡")?"AWER 再平衡 "+m.Name.Split('·')[0]:m.Name;

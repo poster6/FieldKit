@@ -1,4 +1,4 @@
-﻿// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
+// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
 using System;
 using System.IO;
 using System.Text;
@@ -48,11 +48,14 @@ class Mod {
        throw new InvalidDataException("仅支持 Frosty v5 包头");
      long offset=r.ReadInt64();
      if(offset<25||offset>fs.Length||offset>256*1024*1024)throw new InvalidDataException("索引范围异常");
-     fs.Position=24;int len=r.ReadByte();fs.Position=25+len;
+     int blobs=Count(r,250000);
+     if(offset+16L*blobs>fs.Length)throw new InvalidDataException("数据索引不完整");
+     int len=r.ReadByte();if(!Store.Same(Encoding.ASCII.GetString(r.ReadBytes(len)),"bf1"))throw new InvalidDataException("仅支持 BF1 模组");
      m.Build=r.ReadInt32();m.Title=Str(r);m.Author=Str(r);Str(r);m.Version=Str(r);m.Desc=Str(r);Str(r);
      int total=Count(r,250000);
      for(int i=0;i<total;i++){
        int kind=r.ReadByte(),index=r.ReadInt32();
+       if(kind>4||index < -1||index>=blobs)throw new InvalidDataException("不支持的资源索引");
        string name=Str(r),hash="";
        if(index!=-1){hash=BitConverter.ToString(r.ReadBytes(20));fs.Position+=13;Str(r);}
        int n=Count(r,1000000);fs.Position+=4L*n;
@@ -63,6 +66,11 @@ class Mod {
        if(fs.Position>offset)throw new InvalidDataException("资源表越界");
      }
      if(fs.Position!=offset)throw new InvalidDataException("未知资源表");
+     long payload=fs.Length-offset-16L*blobs;
+     for(int i=0;i<blobs;i++){
+       long start=r.ReadInt64(),size=r.ReadInt64();
+       if(start<0||size<0||start>payload||size>payload-start)throw new InvalidDataException("资源数据被截断");
+     }
      fs.Position=0;m.Digest=Store.Fingerprint(fs);
     }
    }catch(Exception e){m.Issue="未解析 · "+e.Message;m.Assets.Clear();}
@@ -73,7 +81,8 @@ class Store {
  public string Game,Config,Backup,Current,Selected,Original,Stamp;
  public bool Fixture;
  public List<Mod> Mods=new List<Mod>();
- public string Dir=>Path.Combine(Game,"FrostyModManager","Mods","bf1");
+ public bool Independent=>Same(Path.GetFileName(Config),"standalone.json");
+ public string Dir=>Independent?Path.Combine(Game,"MOD","FieldKit","Mods"):Path.Combine(Game,"FrostyModManager","Mods","bf1");
  public Dict Packs;
  static JavaScriptSerializer Js()=>new JavaScriptSerializer(){MaxJsonLength=8000000};
  public static string Fingerprint(Stream input){
@@ -99,14 +108,14 @@ class Store {
  static Dict GetGame(Dict doc)=>(Dict)((Dict)doc["Games"])["bf1"];
  public Store(string test=null){
    string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-   Config=Path.GetFullPath(test??Path.Combine(local,"Frosty","manager_config.json"));
+   Config=Path.GetFullPath(test??(File.Exists(FirstRun.Local)?FirstRun.Local:FirstRun.Legacy));
    Fixture=test!=null;
    Backup=Path.Combine(test==null?local:Path.GetDirectoryName(Config),"FieldKit","Backups");
  }
  public static bool ValidName(string s)=>!string.IsNullOrWhiteSpace(s)&&s.Length<=80&&s==s.Trim()&&!s.EndsWith(".")&&
    s.IndexOfAny(Path.GetInvalidFileNameChars())<0 && !Regex.IsMatch(s,@"^(con|prn|aux|nul|com\d|lpt\d)(\.|$)",RegexOptions.IgnoreCase);
  public void Open(string choose=null){
-   if(!File.Exists(Config))throw new IOException("请先在 Frosty Mod Manager 中配置战地 1 并保存一个方案。");
+   if(!File.Exists(Config))throw new IOException("未找到方案，请重新定位战地 1。");
    Regular(Config);
    string stamp=Sha(Config);
    var bf=GetGame(Js().Deserialize<Dict>(File.ReadAllText(Config)));
@@ -114,13 +123,13 @@ class Store {
    Selected=opts.ContainsKey("SelectedPack")?(string)opts["SelectedPack"]:null;
    Game=NormalizeGame((string)bf["GamePath"]);
    Regular(Game);
-   if(!Fixture && !File.Exists(Path.Combine(Game,"bf1.exe")))throw new IOException("Frosty 中的战地 1 路径无效，请先在 Frosty 修正。");
-   if(!Directory.Exists(Dir))throw new IOException("未找到游戏目录内的 FrostyModManager\\Mods\\bf1。");
+   if(!Fixture && !File.Exists(Path.Combine(Game,"bf1.exe")))throw new IOException("战地 1 路径无效，请重新定位。");
+   if(!Directory.Exists(Dir))throw new IOException("未找到模组目录 "+Dir);
    Regular(Dir);
    Packs=(Dict)bf["Packs"];
    Current=choose??Selected;
    if(Current==null||!Packs.ContainsKey(Current)) Current=Packs.Keys.FirstOrDefault();
-   if(Current==null||!ValidName(Current))throw new IOException("没有可用的 Frosty 方案。");
+   if(Current==null||!ValidName(Current))throw new IOException("没有可用的 方案。");
    Stamp=stamp;
    Parse((string)Packs[Current]);Original=Spec();
  }
@@ -132,7 +141,7 @@ class Store {
       int i=entry.LastIndexOf(':');bool on=false;
       if(i<=0||!bool.TryParse(entry.Substring(i+1),out on))throw new IOException("存在无法识别的方案格式，为防止丢失内容已停止编辑。");
       string name=entry.Substring(0,i);
-      if(!ValidFile(name)||!seen.Add(name))throw new IOException("方案中存在嵌套路径或重复条目，请先在 Frosty 核对。");
+      if(!ValidFile(name)||!seen.Add(name))throw new IOException("方案中存在嵌套路径或重复条目，请先核对原配置。");
       Mod m=all.ContainsKey(name)?Mod.Read(all[name]):new Mod(name){Issue="文件缺失或集合包"};
       m.Listed=true;m.On=on;list.Add(m);all.Remove(name);
    }
@@ -154,10 +163,13 @@ class Store {
    string solo=Path.Combine(Game,"BF1BOT_Alpha_Solo");
    Func<string,string> hash=p=>{try{Regular(p);return File.Exists(p)?Sha(p):"";}catch{return "";}};
    string botHash=hash(Path.Combine(solo,"bf1bot.dll"));
+   if(botHash=="")botHash=hash(Path.Combine(Game,"dinput8.dll"));
    string aiHash=hash(Path.Combine(solo,"dinput8.dll"));
    if(botHash=="BD896005008DDB8208EBB9294497E5DA8B7EDDE101DE45E9AA87D03D54635FA5")msk="Alpha v0.5.1";
    if(botHash=="B5D2334E66AA25A8F854F5CFA7F7D63EA49AA100FC20216C0E8E22DF6A035583")msk="Alpha v0.4";
-   foreach(string p in Directory.GetDirectories(Game,"BF1BOT-AI-Patch*")){
+   var recognized=BotKit.All.FirstOrDefault(kit=>kit.Ai==aiHash);
+   if(recognized!=null)ai=recognized.Display;
+   else foreach(string p in Directory.GetDirectories(Game,"BF1BOT-AI-Patch*")){
     if(aiHash!=""&&hash(Path.Combine(p,"files","dinput8.dll"))==aiHash){ai=Path.GetFileName(p);break;}
    }
    Func<string,string,string> field=(p,k)=>{try{Regular(p);if(new FileInfo(p).Length<=1048576)return Convert.ToString(Js().Deserialize<Dict>(File.ReadAllText(p))[k]);}catch{}return "未知";};
@@ -165,8 +177,8 @@ class Store {
    pick=field(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BF1BOT-AI-Patch","gui",".gui_state.json"),"launch_profile");
    var exe=Path.Combine(Game,"FrostyModManager","FrostyModManager.exe");
    if(File.Exists(exe))fmm=FileVersionInfo.GetVersionInfo(exe).FileVersion;
-   return "游戏版本    "+build+"\nFrosty 版本    "+fmm+"\n单人 MSK    "+msk+"\n单人 AI    "+ai+
-     "\n\nFrosty 选中    "+Selected+"\nAI 控制台记忆    "+pick+"\n当前编辑    "+Current+
+   return "游戏版本    "+build+"\nFrosty 管理器    "+fmm+"（部署无需安装）"+"\n单人 MSK    "+msk+"\n单人 AI    "+ai+
+     (Independent?"\n\n独立方案    ":"\n\nFrosty 选中    ")+Selected+"\nAI 控制台记忆    "+pick+"\n当前编辑    "+Current+
      "\n\n只核对本地文件和配置。匹配版本不能证明文件安全或已在游戏中加载。\n保存编辑不会切换启动方案。";
  }
  static bool ValidFile(string s)=>s!=""&&s==Path.GetFileName(s)&&s.IndexOfAny(Path.GetInvalidFileNameChars())<0&&s!="."&&s!="..";
@@ -193,7 +205,9 @@ class Store {
    Mods[from]=Mods[to];Mods[to]=m;return true;
  }
  public string Built(){
+   if(DeployPack.Matches(this))return Dirty?"已部署 · 未保存":"已部署";
    if(Dirty)return "更改未保存";
+   if(Independent||Same(Current,"FieldKit")&&File.Exists(Path.Combine(DeployPack.Target(this),".fieldkit-v1.txt")))return Directory.Exists(DeployPack.Target(this))?"需重新部署":"尚未部署";
    string p=Path.Combine(Game,"ModData",Current,"patch","mods.json");
    try{
      if(!File.Exists(p))return "尚未构建";
@@ -209,7 +223,7 @@ class Store {
    if(!Fixture)foreach(string n in new[]{"bf1","bf1_no_drm","BF1OFFLINE","FrostyModManager"})
      if(Process.GetProcessesByName(n).Length>0)throw new IOException("请先关闭战地 1 和 Frosty Mod Manager，再重试。");
    Regular(Config);Regular(Dir);
-   if(Stamp!=Sha(Config))throw new IOException("Frosty 配置已被其他程序修改。请刷新后再操作。");
+   if(Stamp!=Sha(Config))throw new IOException("方案配置已被其他程序修改。请刷新后再操作。");
  }
  public string Save(string name,bool newOnly=false){
    using(var gate=Writer()){

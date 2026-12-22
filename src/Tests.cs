@@ -1,4 +1,4 @@
-﻿// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
+// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
 #if FIELDKIT_TEST
 using System;
 using System.IO;
@@ -47,6 +47,16 @@ class Tests{
   Check(opus.Repo=="MSK"&&opus.Tag=="v0.5.1"&&opus.Page.EndsWith("/519603070/dynamic"),"opus fallback");
   hit.id="invalid";Check(Station.Parse(hit,"video")==null,"reject invalid video");
   report.Add("PASS: Bilibili navigation, authors, versions, video and source-only links");
+  string feed=@"{""code"":0,""data"":{""items"":[{""id_str"":""1234567898765432"",""modules"":{""module_author"":{""mid"":456388089},""module_dynamic"":{""major"":{""archive"":{""title"":""MSK离线人机优化V0.8.1，适配了V0.5.1""}}}}}]}}";
+  Func<string,bool,List<Entry>> parseFeed=(data,ai)=>Net.DynamicFeed(ai,Net.Json().Deserialize<Dictionary<string,object>>(data));
+  var release=parseFeed(feed,true).Single();
+  release.Match(s,"v0.7.9","v0.5.1");
+  Check(release.Tag=="v0.8.1"&&release.Update,"anonymous AI video update");
+  Check(!parseFeed(feed,false).Any(),"reject unrelated author");
+  Check(parseFeed(feed.Replace("优化V0.8.1","优化"),true).Single().Tag=="待核实","compatibility alone");
+  var basePost=parseFeed(feed.Replace("456388089","519603070").Replace("MSK离线人机优化V0.8.1，适配了V0.5.1","战地1离线人机 v0.5.1 更新"),false).Single();
+  basePost.Match(s,"v0.8.1","v0.5");Check(basePost.Update&&basePost.Tag=="v0.5.1","MSK update");
+  report.Add("PASS: anonymous publisher feeds, video metadata, author and compatibility filtering");
   var basic=new Options();
   Check(!basic.Ready&&!basic.Auto&&!basic.Cli&&basic.Mode=="basic","basic default");
   var ds=new Options{Mode="deepseek",Endpoint=Options.DeepURL,Model="deepseek-flash"};

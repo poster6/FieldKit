@@ -1,4 +1,4 @@
-﻿// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
+// FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
 using System;
 using System.IO;
 using System.Text;
@@ -20,8 +20,8 @@ using static System.Windows.VerticalAlignment;
 [assembly:AssemblyCompany("GPT-6.3 Astra / 开个玩啸")]
 [assembly:AssemblyDescription("第一作者 GPT-6.3 Astra ｜ 联合作者 开个玩啸 ｜ 战地 1 离线模组管理器")]
 [assembly:AssemblyCopyright("第一作者 GPT-6.3 Astra · 联合作者 开个玩啸")]
-[assembly:AssemblyVersion("0.4.2.0")]
-[assembly:AssemblyFileVersion("0.4.2.0")]
+[assembly:AssemblyVersion("0.6.0.0")]
+[assembly:AssemblyFileVersion("0.6.0.0")]
 namespace FieldKit {
 partial class App {
  Store lib;
@@ -47,7 +47,7 @@ partial class App {
    rendering=true; Profile.ItemsSource=lib.Packs.Keys.ToList();Profile.SelectedItem=lib.Current;
    El<TextBox>("Search").Text="";filter=0;rendering=false;
    Text("PathText").Text=lib.Game;Text("PathText").ToolTip=lib.Game;
-   Info("只编辑方案。保存后，请用 Frosty 重新构建资源。");
+   Info(StarterHint());
    Render(true);
  }
  public App(Store store){
@@ -72,6 +72,11 @@ partial class App {
     item.Click+=(s,e)=>{try{command();}catch(Exception ex){Error(ex);}};
     menu.Items.Add(item);
   };
+  option("切换到上一次部署的资源",()=>{
+   if(!busy&&Confirm("交换 FieldKit 当前和上一版部署？只切换资源，不改动已保存的方案和勾选。")){
+    DeployPack.Undo(lib);Render(true);Info("已切换资源，当前勾选未改变。");
+   }
+  });
   option("查看离线组件及启动方案",()=>MessageBox.Show(w,lib.Components(),"FieldKit · 本机状态"));
   option("打开游戏 MOD 文件夹",()=>Explore(Path.Combine(lib.Game,"MOD")));
   menu.Items.Add(new Separator());
@@ -88,11 +93,11 @@ partial class App {
   Click("Backups",()=>{menu.PlacementTarget=Btn("Backups");menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;menu.IsOpen=true;});
   menu.Items.Add(new Separator());
   option("关于 FieldKit",()=>MessageBox.Show(w,
-    "FieldKit  0.4.2  预览版\n战地 1 离线模组管理器\n\n第一作者　GPT-6.3 Astra\n联合作者　开个玩啸（B 站）\n\n玩家自制，非官方工具。仅供离线使用。\ngithub.com/poster6/FieldKit",
+    "FieldKit  0.6.0  预览版\n战地 1 离线模组管理器\n\n第一作者　GPT-6.3 Astra\n联合作者　开个玩啸（B 站）\n\n特别致谢\nbili_19547018715（UID 519603070） · MSK 离线人机\n林-hanhan（UID 456388089） · BF1BOT AI Patch 与参数控制台\n感谢两位作者持续维护战地 1 的离线玩法。\n\n玩家自制，非官方工具。仅供离线使用。\ngithub.com/poster6/FieldKit",
     "关于 FieldKit",MessageBoxButton.OK,MessageBoxImage.Information));
   Click("Locate",()=>Explore(Path.Combine(lib.Dir,selected.File),true));
   Click("Up",()=>Move(-1));Click("Down",()=>Move(1));
-  Click("Save",()=>Save(false));Click("Clone",()=>Save(true));Click("Report",Report);
+  Click("Deploy",Deploy);Click("Save",()=>Save(false));Click("Clone",()=>Save(true));Click("Report",Report);
   Click("Import",()=>{var dlg=new OpenFileDialog{Title="导入本地 Frosty 模组",Filter="Frosty 模组|*.fbmod",Multiselect=true};
     string d=Path.Combine(lib.Game,"MOD");if(Directory.Exists(d))dlg.InitialDirectory=d;
     if(dlg.ShowDialog(w)==true)Import(dlg.FileNames);});
@@ -112,18 +117,19 @@ partial class App {
    if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control)El<TextBox>("Search").Focus();
    if(e.Key==Key.S&&Keyboard.Modifiers==ModifierKeys.Control&&Btn("Save").IsEnabled)Btn("Save").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
   };
-  w.Closing+=(s,e)=>{if(busy){stop?.Cancel();e.Cancel=true;notice.Text="正在停止，请稍候再关闭。";}else if(!Discard())e.Cancel=true;};
+  w.Closing+=(s,e)=>{if(deploying){e.Cancel=true;Info("正在构建资源，请完成后再关闭。");return;}if(busy){stop?.Cancel();e.Cancel=true;notice.Text="正在停止，请稍候再关闭。";}else if(!Discard())e.Cancel=true;};
   Choose(null);
+  if(lib.Independent||!File.Exists(Path.Combine(lib.Game,"FrostyModManager","FrostyModManager.exe")))Btn("Frosty").Visibility=Visibility.Collapsed;
   Setup();
  }
  void Explore(string path,bool file=false){
    if(file?!File.Exists(path):!Directory.Exists(path))throw new IOException("文件或目录不存在。");
    Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),(file?"/select,":"")+"\""+path+"\"");
  }
- void Move(int delta){if(lib.Move(selected,delta)){Render(true);Info("已调整启用顺序。保存后用 Frosty 重新构建。");}}
+ void Move(int delta){if(lib.Move(selected,delta)){Render(true);Info("已调整顺序，可直接部署。");}}
  void Import(string[] files){
    if(!files.Any())return;
-   if(!Confirm("将 "+files.Length+" 个本地文件复制到 Frosty 模组库？\n不会覆盖同名文件。新增模组默认不勾选，仅导入你信任的文件。"))return;
+   if(!Confirm("将 "+files.Length+" 个本地文件复制到本地模组库？\n不会覆盖同名文件。新增模组默认不勾选，仅导入你信任的文件。"))return;
    var errors=new List<string>();int n=0;
    foreach(var p in files){try{lib.Import(p);n++;}catch(Exception ex){Maintenance.Log(lib,"local.import",ex);errors.Add(Path.GetFileName(p)+"  ·  "+ex.Message);}}
    if(n>0){filter=0;El<TextBox>("Search").Clear();selected=lib.Mods.Last();Render(true);}
@@ -141,16 +147,16 @@ partial class App {
  void Save(bool clone){
    var name=clone?AskName():lib.Current;if(name==null)return;
    string extra=lib.Conflicts==0?"":"\n存在 "+lib.Conflicts+" 对资源冲突，可能互相覆盖。";
-   if(!Confirm("保存「"+name+"」的 "+lib.Active.Count()+" 个启用项和加载顺序？"+extra+"\n将备份并更新 Frosty 配置，不切换 AI 控制台方案，不重建 ModData。"))return;
+   if(!Confirm("保存「"+name+"」的 "+lib.Active.Count()+" 个启用项和加载顺序？"+extra+"\n将备份并更新方案配置，不切换 AI 控制台方案，不重建 ModData。"))return;
    string backup=lib.Save(name,clone);
-   Maintenance.Log(lib,"profile.saved");Choose(name);Info("已保存 "+name+"  ·  请在 Frosty 选择该方案并重新构建。");Text("Status").ToolTip=backup;
+   Maintenance.Log(lib,"profile.saved");Choose(name);Info("已保存 "+name+"  ·  可点击「一键部署」生成资源。");Text("Status").ToolTip=backup;
  }
  void Report(){
    var d=new SaveFileDialog{Filter="文本报告|*.txt",FileName="FieldKit_"+lib.Current+"_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")+".txt"};
    if(d.ShowDialog(w)!=true)return;
    var t=new StringBuilder();
    t.AppendLine("FieldKit  /  "+lib.Current+"    "+DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
-   t.AppendLine("FieldKit 0.4.2    第一作者 GPT-6.3 Astra    联合作者 开个玩啸");
+   t.AppendLine("FieldKit 0.6.0    第一作者 GPT-6.3 Astra    联合作者 开个玩啸");
    t.AppendLine(lib.Built()+"    启用 "+lib.Active.Count()+"    资源冲突 "+lib.Conflicts+" 对");
    t.AppendLine("依据启用包的资源名称和摘要比较。清单一致只代表文件名、顺序和版本相符。");
    foreach(Mod m in lib.Mods.OrderByDescending(x=>x.On)){
@@ -184,18 +190,19 @@ partial class App {
    }
    if(center&&Rows.SelectedItem!=null)Rows.ScrollIntoView(Rows.SelectedItem);
    else if(scroll!=null)scroll.ScrollToVerticalOffset(center?0:offset);
+   El<TextBlock>("Empty").Text=lib.Mods.Count==0?"点右下角「一键部署」选择 .fbmod，或把文件拖到这里。":"没有符合条件的模组";
    El<TextBlock>("Empty").Visibility=results.Count==0?Visibility.Visible:Visibility.Collapsed;
    Text("ListInfo").Text="显示 "+results.Count+" 项    /    已启用 "+on+" 项";
    string built=lib.Built();
-   Text("Build").Text=built;Text("Build").Foreground=B(built=="清单一致"?"206449":"904310");
-   El<Border>("BuildTag").Background=B(built=="清单一致"?"D9EADF":"FDE8CF");
-   El<Border>("BuildTag").ToolTip="对照 ModData 的文件名、版本和顺序。保存方案后仍需在 Frosty 重新构建。";
+   Text("Build").Text=built;Text("Build").Foreground=B((built=="清单一致"||built.StartsWith("已部署"))?"206449":"904310");
+   El<Border>("BuildTag").Background=B((built=="清单一致"||built.StartsWith("已部署"))?"D9EADF":"FDE8CF");
+   El<Border>("BuildTag").ToolTip="部署状态按生成时记录和已扫描的模组核对，不表示游戏已加载。";
    Text("Overview").Text=(lib.Conflicts>0?lib.Conflicts+" 对冲突":"未发现资源冲突")+"    ·    "+on+" 个启用包";
    Text("Overview").Foreground=B(lib.Conflicts>0?"AB471C":"18654D");
    int unknown=lib.Active.Count(x=>x.Issue!="");
    Text("Hint").Text=unknown>0?unknown+" 个启用包无法核实，请在待检查中查看。":lib.Conflicts>0?"同名资源内容不同，后加载的模组可能覆盖前者。":"仅检查同名资源的内容差异，未验证游戏内效果。";
    Btn("Save").IsEnabled=Btn("Undo").IsEnabled=lib.Dirty;
-   if(!lib.Dirty)Info("只编辑方案。保存后，请用 Frosty 重新构建资源。");
+   if(!lib.Dirty)Info(StarterHint());
    rendering=false;Details();
  }
  static ScrollViewer FindScroll(DependencyObject n){
@@ -207,7 +214,7 @@ partial class App {
    foreach(int v in new[]{37,50,-1,82,78})g.ColumnDefinitions.Add(new ColumnDefinition{Width=v==-1?new GridLength(1,GridUnitType.Star):new GridLength(v)});
    Action<FrameworkElement,int> add=(item,col)=>{Grid.SetColumn(item,col);g.Children.Add(item);};
    var c=new CheckBox{IsChecked=m.On,VerticalAlignment=Center,HorizontalAlignment=HorizontalAlignment.Left,ToolTip="更改启用状态"};
-   c.Click+=(s,e)=>{m.On=c.IsChecked==true;selected=m;Render(true);Info(lib.Dirty?"更改仅在预览中，保存后才写入 Frosty。":"已恢复原方案。");};
+   c.Click+=(s,e)=>{m.On=c.IsChecked==true;selected=m;Render(true);Info(lib.Dirty?"勾选已更改，可以直接部署或单独保存。":"已恢复原方案。");};
    add(c,0);
    var o=Label(order==0?"—":order.ToString("00"),13,"647B71");o.FontFamily=new FontFamily("Consolas");o.Margin=new Thickness(11,0,0,0);add(o,1);
    var title=new StackPanel{VerticalAlignment=Center,Margin=new Thickness(0,0,9,0)};
@@ -297,7 +304,7 @@ partial class App {
     InstallJob.Verify(path,item);Console.Error.WriteLine("Real attachment verified "+item.Size+" "+Store.Sha(path));return 0;
    }
    if(args.Length==4&&args[0]=="--screen"){
-     var sample=new Application();var window=new App(new Store());
+     var sample=new Application();var window=new App(new Store(Environment.GetEnvironmentVariable("FIELDKIT_TEST_CONFIG")));
      if(args[1].StartsWith("f")||args[1].StartsWith("c")){
        window.SetPalette(args[1][0]=='f');window.ThemeIndicator();args[1]=args[1].Substring(1);
        if(args[1]=="6")args[1]="appearance";
@@ -319,7 +326,8 @@ partial class App {
         window.Message("B 站视频仅作本地对照，请查看原文核对适配版本。");
       }else window.Message("GitHub 发布页已核查。B 站访问受限，详见核查记录。");
      }
-     window.Preview(args[3],args[1]=="appearance"?3:int.Parse(args[1]));return 0;
+     if(args[1]=="bots")window.Text("PathText").Text=@"D:\Games\Battlefield 1";
+     window.Preview(args[3],args[1]=="bots"?4:args[1]=="appearance"?3:int.Parse(args[1]));return 0;
    }
    if(args.Length==2&&(args[0]=="--probe"||args[0]=="--cli-catalog")){
       var src=new Store();src.Open();var c=new Catalog();
@@ -328,15 +336,20 @@ partial class App {
       return 0;
    }
    if(args.Length==2&&args[0]=="--stop-fixture")return Tests.StopFixture(args[1]);
+   if(args.Length==1&&args[0]=="--bot-fetch")return BotTests.Fetch();
+   if(args.Length==5&&args[0]=="--bot-tests")return BotTests.Run(args[1],args[2],args[3],args[4]);
+   if(args.Length==1&&args[0]=="--test-fetch"){BuildTools.Fetch();return 0;}
+   if(args.Length==2&&args[0]=="--deployment")return DeployTests.Run(args[1]);
    if(args.Length==2&&args[0]=="--test")return Tests.Run(args[1]);
 #endif
    if(args.Length>0)return 2;
+   if(!FirstRun.Ready())return 0;
    var app=new Application();var ui=new App(new Store());
    app.Run(ui.w);
    return 0;
   }catch(Exception ex){
    if(args.Length>0){Console.Error.WriteLine(ex.ToString());return 1;}
-   MessageBox.Show(ex.Message,"FieldKit · 请检查 Frosty 配置",MessageBoxButton.OK,MessageBoxImage.Warning);return 1;
+   MessageBox.Show(ex.Message,"FieldKit · 请检查方案配置",MessageBoxButton.OK,MessageBoxImage.Warning);return 1;
   }
  }
 }
