@@ -31,7 +31,7 @@ partial class App {
     if(fresh.Length>0){foreach(var m in fresh)m.On=true;plan.Compare();}else lib.Compare();
     var summary=string.Join("\n",enabled.Take(8).Select(m=>"  "+m.File));
     var conflicts=fresh.Length>0?plan.Conflicts:lib.Conflicts;
-    string download=BuildTools.NeedDownload?"\n首次从 GitHub 下载 Frosty 1.0.6.3（约 80 MB），核对 SHA-256 后提取组件。":"\n将校验本地 Frosty 1.0.6.3 组件。";
+    string download="\n"+BuildTools.Consent;
     if(!Confirm((fresh.Length>0?"导入并部署 ":"部署 ")+enabled.Length+" 个包到 ModData\\FieldKit？\n"+summary+(enabled.Length>8?"\n  …":"")+
       (conflicts>0?"\n有 "+conflicts+" 对资源冲突，靠后的模组可能覆盖前者。":"")+
       download+(lib.Independent?"\n成功后保存当前独立方案。":"\n不改写 Frosty 配置。")+
@@ -51,7 +51,7 @@ partial class App {
     if(lib.Independent&&lib.Dirty){
      try{lib.Save(lib.Current);}catch(Exception ex){throw new IOException("资源已部署，保存独立方案时出错。"+ex.Message);}
     }
-    Maintenance.Log(lib,"deploy.ok");Render(true);
+    lastIncident=null;Maintenance.Log(lib,"deploy.ok");Render(true);
     Info("已部署到 ModData\\FieldKit  ·  切到「离线人机」即可检查启动环境。");
     var bot=File.Exists(Path.Combine(lib.Game,@"BF1BOT_Alpha_Solo\bf1bot.dll"));
     MessageBox.Show(w,"已生成 "+enabled.Length+" 个模组的资源。\n"+DeployPack.Target(lib)+

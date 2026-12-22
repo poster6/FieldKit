@@ -67,6 +67,19 @@ class FieldKitBuilder : ILogger {
  public void Log(string s,params object[] args){if(!s.StartsWith("progress:"))Console.WriteLine(s);}
  public void LogError(string s,params object[] args){Console.Error.WriteLine(s);}
  public void LogWarning(string s,params object[] args){Log(s,args);}
+ internal static string Phase="INIT";
+ internal static string Failure(Exception e){
+   for(;e!=null;e=e.InnerException){
+     if(e is UnauthorizedAccessException)return "DENIED";
+     if((e.HResult & 0xffff0000L)==0x80070000L)switch(e.HResult & 65535){
+       case 5:return "DENIED";
+       case 23:return "CRC";
+       case 32:case 33:return "LOCK";
+       case 39:case 112:return "SPACE";
+     }
+   }
+   return "IO";
+ }
  [STAThread]static int Main(){
   try{
    Console.OutputEncoding=new UTF8Encoding(false);
@@ -91,6 +104,6 @@ class FieldKitBuilder : ILogger {
      if(leaf=="Data"||Directory.Exists(from))Junction(Path.Combine(dest,leaf),from);
    }
    return 0;
-  }catch(Exception e){Console.Error.WriteLine(e.ToString());return 1;}
+  }catch(Exception e){Console.Error.WriteLine("FK_IO "+Failure(e)+" "+Phase);return 1;}
  }
 }

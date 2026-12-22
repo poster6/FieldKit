@@ -1,0 +1,145 @@
+// FieldKit · 第一作者 GPT-6.3 Astra  联合作者 开个玩啸（B 站）
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.IO.Compression;
+using System.Text.RegularExpressions;
+namespace FieldKit {
+sealed class Probe {
+ internal string Name,Code,Hash,Detail;
+ internal long Size;
+ internal bool Good=>Code=="OK";
+ internal string Problem=>Good?null:Name+" "+Detail;
+ internal static string Reason(string code){
+   switch(code){
+    case "OK":return "校验一致";
+    case "MISSING":return "未找到";
+    case "DENIED":return "访问被拒绝";
+    case "LOCK":return "文件被占用";
+    case "LINK":return "路径包含链接，未跟随";
+    case "FOLDER":return "同名文件夹";
+    case "FILE":return "存在同名文件";
+    case "OFFLINE":return "文件尚未保存在本机";
+    case "CRC":return "CRC 读取错误";
+    case "SHORT":return "为空或不完整";
+    case "SIZE":return "大小异常";
+    case "SPACE":return "磁盘空间不足";
+    case "VERSION":return "与已支持版本不符";
+    case "PATH":return "路径过长";
+    default:return "读取失败";
+   }
+ }
+ internal static string ErrorCode(Exception e){
+   for(;e!=null;e=e.InnerException){
+     if(e is UnauthorizedAccessException||e is System.Security.SecurityException)return "DENIED";
+     if(e is FileNotFoundException||e is DirectoryNotFoundException)return "MISSING";
+     if(e is PathTooLongException)return "PATH";
+     if((e.HResult & 0xffff0000L)!=0x80070000L)continue;
+     switch(e.HResult & 65535){
+       case 5:return "DENIED";
+       case 23:return "CRC";
+       case 32:case 33:return "LOCK";
+       case 39:case 112:return "SPACE";
+     }
+   }
+   return "IO";
+ }
+ internal static string Advice(string code){
+   switch(code){
+    case "DENIED":return "系统拒绝访问。先恢复安全防护，查保护历史或联系设备管理员。不要强改权限、放行告警或反复安装。";
+    case "LOCK":return "退出游戏、独立服和旧控制台，等它们完全关闭再复查。仍被占用时重启电脑再检测。";
+    case "CRC":return "暂停部署。先把重要数据备份到其他健康磁盘。如有反复读盘错误，先检查磁盘。确认存储正常后，用 Steam → 属性 → 已安装文件 → 验证完整性，或 EA app → 管理 → 修复。";
+    case "SPACE":return "检查游戏盘与系统盘剩余空间，腾出空间后再部署。不要删除存档或未知的 ModData。";
+    case "LINK":case "FILE":case "FOLDER":case "OFFLINE":case "PATH":return "在首次配置中选择真实的本地游戏目录，核对同名目录、链接和云端占位文件。不要删除链接目标。";
+    case "VERSION":case "SIZE":return "可能是作者更新、混装或文件异常。保留现有文件，核对作者版本。未确认适配前不要降级或手动替换 DLL。";
+    default:return "先确认游戏路径和版本。单人目录不完整时备份进度，使用配套原包重新部署。";
+   }
+ }
+ // Walk parent first. File.Exists alone masks ACL errors as 'missing'.
+ internal static FileAttributes Attributes(string file){
+   var dir=Path.GetDirectoryName(file);
+   if(!string.IsNullOrEmpty(dir))Attributes(dir);
+   var a=File.GetAttributes(file);
+   if((a&FileAttributes.ReparsePoint)!=0)throw new IOException("LINK");
+   if((a&FileAttributes.Offline)!=0)throw new IOException("OFFLINE");
+   return a;
+ }
+ internal static string FileError(Exception e)=>e.Message=="LINK"||e.Message=="OFFLINE"?e.Message:ErrorCode(e);
+ internal static Probe Read(string path,string expected=null,long min=1,bool digest=false){
+   var p=new Probe{Name=Path.GetFileName(path)};
+   Probe End(string code,string text=null){p.Code=code;p.Detail=text??Reason(code);return p;}
+   try{
+     if((Attributes(path)&FileAttributes.Directory)!=0)return End("FOLDER");
+     using(var stream=File.OpenRead(path)){
+       p.Size=stream.Length;
+       if(p.Size<min)return End("SHORT");
+       if(expected==null&&!digest){stream.ReadByte();return End("OK","可读取");}
+       if(p.Size>128L*1024*1024)return End("SIZE");
+       p.Hash=Store.Fingerprint(stream);
+     }
+     if(expected==null||expected==p.Hash)return End("OK",expected==null?"可读取":null);
+     foreach(var k in BotKit.All){
+       if(p.Hash==k.Bot)return End("VERSION","检测到 MSK "+k.Msk+"，版本不匹配");
+       if(p.Hash==k.Ai)return End("VERSION","检测到 AI Patch "+k.Version+"，版本不匹配");
+     }
+     return End("VERSION");
+   }catch(Exception e)when(Locations.Skip(e)){return End(FileError(e));}
+ }
+ internal static string DirectoryState(string path){
+   try{return (Attributes(path)&FileAttributes.Directory)!=0?"OK":"FILE";}
+   catch(Exception e)when(Locations.Skip(e)){return FileError(e);}
+ }
+}
+static class Incidents {
+ internal static string Classify(Exception e){
+   var code=Probe.ErrorCode(e);
+   if(code!="IO")return code;
+   var message=e.Message;
+   if(Regex.IsMatch(message,@"(?i)\bCRC\b|cyclic redundancy|循环冗余|循環冗餘"))return "CRC";
+   if(Regex.IsMatch(message,@"(?i)permission denied|access is denied|拒绝访问|访问被拒绝"))return "DENIED";
+   if(message.Contains("文件被占用"))return "LOCK";
+   if(message.Contains("磁盘空间不足"))return "SPACE";
+   if(message.Contains("优化组件校验未通过"))return "VERSION";
+   if(message.Contains("Frosty 1.0.6.3")||message.Contains("FrostyModManager.zip"))return "FROSTY";
+   return "IO";
+ }
+ internal static string BuildMessage(string stderr){
+   var m=Regex.Match(stderr,@"(?m)^FK_IO (CRC|DENIED|SPACE|LOCK|IO) (INIT|INDEX|MODS|WRITE)\r?$");
+   string code=m.Success?m.Groups[1].Value:Classify(new IOException(stderr));
+   string phase=m.Success?m.Groups[2].Value:"";
+   string where=phase=="INDEX"?"读取游戏资源和索引时（尚未加载模组）":phase=="MODS"?"处理模组时":phase=="WRITE"?"生成部署文件时":"构建时";
+   if(code=="IO"||code=="FROSTY")return where+"出错。请打开「一键诊断」检查游戏路径、寒霜组件和模组适配。如仍失败，请附诊断摘要反馈。";
+   return where+"遇到"+Probe.Reason(code)+"。\n"+Probe.Advice(code);
+ }
+ internal static string Tip(string code)=>code=="FROSTY"?"打开「一键诊断」选择官方 ZIP 或已安装的寒霜管理器。":Probe.Advice(code);
+}
+static class SoloBackup {
+ // No recursion into game junctions. Only the local progress and known text settings.
+ internal static readonly string[] Files={"bf1stats_v2.bin","config.txt","bf1bot_names.txt","bf1bot_tweaks.ini","bf1bot_patches.txt","bf1bot_spot.ini","MapList.txt"};
+ internal static int Create(string solo,string destination){
+   if(Probe.DirectoryState(solo)!="OK")throw new IOException("单人目录不可用。");
+   LibraryHub.LocalOnly(destination);
+   int n=0;bool created=false;
+   try{
+     using(var output=new FileStream(destination,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+       created=true;
+       using(var zip=new ZipArchive(output,ZipArchiveMode.Create)){
+         foreach(string leaf in Files.Distinct(StringComparer.OrdinalIgnoreCase)){
+           var file=Path.Combine(solo,leaf);
+           try{if((Probe.Attributes(file)&FileAttributes.Directory)!=0)throw new IOException("备份遇到同名目录。");}
+           catch(FileNotFoundException){continue;}
+           using(var input=File.OpenRead(file)){
+             if(input.Length>128*1024*1024)throw new IOException("文件大小异常，已停止备份。");
+             using(var entry=zip.CreateEntry(leaf).Open())input.CopyTo(entry);
+           }
+           n++;
+         }
+         if(n==0)throw new IOException("没有可备份的已知进度或配置文件。");
+       }
+     }
+     return n;
+   }catch{if(created)try{File.Delete(destination);}catch{}throw;}
+ }
+}
+}

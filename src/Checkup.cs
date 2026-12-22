@@ -1,0 +1,99 @@
+// FieldKit · 第一作者 GPT-6.3 Astra  联合作者 开个玩啸（B 站）
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Text;
+namespace FieldKit {
+sealed class Checkup {
+ internal readonly List<Probe> Rows=new List<Probe>();
+ internal readonly List<string> Steps=new List<string>();
+ internal string Summary,Versions,AuthorHint,Source,Last,MSK,AI;
+ internal BuildTools.Source Frost;
+ internal bool HasSolo;
+ internal GameFiles Layout;
+ internal GameFiles.Result Deep;
+ internal string ScanTime=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+ internal int Problems=>Rows.Count(p=>!p.Good);
+ internal static Checkup Scan(string game,string mods,string selected,bool classic,string extra,int total,int active,int invalid,string last){
+   var c=new Checkup{Last=last};
+   Probe Read(string part,string title,string expected=null,long min=1,bool hash=false){
+     var item=Probe.Read(Path.Combine(game,part),expected,min,hash);
+     item.Name=title;c.Rows.Add(item);return item;
+   }
+   foreach(var part in new[]{"bf1.exe",@"Data\layout.toc",@"Patch\layout.toc",@"Patch\initfs_Win32"})Read(part,part);
+   bool baseBad=c.Problems>0;
+   var main=Read("dinput8.dll","游戏根目录  /  dinput8.dll",hash:true);
+   var kit=BotKit.All.FirstOrDefault(k=>k.Bot==main.Hash);
+   if(kit==null&&main.Good){main.Code="VERSION";main.Detail=Probe.Reason(main.Code);}
+   if(kit!=null){c.MSK=kit.Msk;main.Detail="MSK "+kit.Msk;}
+   string solo=Path.Combine(game,"BF1BOT_Alpha_Solo");
+   var dir=Probe.DirectoryState(solo);
+   bool fresh=dir=="MISSING"&&main.Code=="MISSING";
+   if(!fresh){
+     Read("config.txt","根目录  /  config.txt");
+     Read("navigation.bf1pack","根目录  /  导航资源",null,1024*1024);
+   }
+   c.HasSolo=dir=="OK";
+   Probe ai=null;
+   if(c.HasSolo){
+     var bot=Read(@"BF1BOT_Alpha_Solo\bf1bot.dll","单人  /  bf1bot.dll",kit?.Bot,1,true);
+     var local=BotKit.All.FirstOrDefault(k=>k.Bot==bot.Hash);
+     if(local!=null&&bot.Good)bot.Detail="MSK "+local.Msk;
+     if(local==null&&bot.Good){bot.Code="VERSION";bot.Detail=Probe.Reason(bot.Code);}
+     var match=kit??local;
+     ai=Read(@"BF1BOT_Alpha_Solo\dinput8.dll","单人  /  dinput8.dll",match?.Ai,1,true);
+     var actual=BotKit.All.FirstOrDefault(k=>k.Ai==ai.Hash);
+     c.AI=actual?.Version;
+     if(actual!=null&&ai.Good)ai.Detail=actual.Display;
+     if(actual==null&&ai.Good){ai.Code="VERSION";ai.Detail=Probe.Reason(ai.Code);}
+     Read(@"BF1BOT_Alpha_Solo\config.txt","单人  /  config.txt");
+     Read(@"BF1BOT_Alpha_Solo\navigation.bf1pack","单人  /  导航资源",null,1024*1024);
+   }else if(dir!="MISSING")c.Rows.Add(new Probe{Name="BF1BOT_Alpha_Solo",Code=dir=="FILE"?"FOLDER":dir,Detail=dir=="FILE"?"发现同名文件":Probe.Reason(dir)});
+   bool crc=last=="CRC"||c.Rows.Any(x=>x.Code=="CRC");
+   if(!crc)c.Layout=GameFiles.Inspect(game,kit);
+   if(c.Layout!=null&&c.Layout.Crc){crc=true;c.Layout=null;}
+   if(!baseBad&&!crc){
+     try{
+       var plan=BotPlan.Inspect(game,BotKit.Home,selected,classic,extra);
+       c.Source=plan.Source==null?plan.Kit.Display+"  ·  "+(plan.Available?"可按需下载":"未找到配套原包或控制台")+(plan.SourceHint.Contains("未查完")?"（查找不完整）":""):plan.Kit.Display+"  ·  "+(File.Exists(plan.Source)?"原包已核验":"控制台目录已核验");
+     }catch(Exception e)when(Locations.Skip(e)){c.Source="当前选择无法核验，请回到离线人机页重新选择配套原包。";}
+     c.AuthorHint=VersionWatch.Local(game,extra,ai?.Hash);
+     try{c.Frost=BuildTools.FindFrosty(game,mods);}
+     catch(Exception e)when(Locations.Skip(e)){
+       crc=Probe.ErrorCode(e)=="CRC";c.Frost=new BuildTools.Source{Warning=Probe.Reason(Probe.ErrorCode(e))+"。"};
+     }
+   }
+   c.Versions="本机    MSK "+(c.MSK??"待确认")+"    /    单人 AI "+(c.AI??"待确认");
+   c.Source=c.Source??"已跳过控制台扫描";
+   c.Summary="本地模组 "+total+"    /    已启用 "+active+"    /    待检查 "+invalid;
+   var issues=c.Rows.Where(x=>!x.Good).Select(x=>x.Code).Distinct().ToList();
+   if(crc){c.Layout=null;c.Last="CRC";c.Steps.Add(Probe.Advice("CRC"));}
+   if(!crc&&last!=null&&last!="IO"&&!issues.Contains(last))c.Steps.Add("上次操作提示  "+Incidents.Tip(last));
+   if(!crc&&baseBad)c.Steps.Add("先点「重新定位」选择实际游戏根目录的 bf1.exe。文件确实缺失时使用 Steam 验证或 EA app 修复。");
+   if(!crc)foreach(var code in issues.Where(x=>x!="MISSING"&&x!="SHORT"))c.Steps.Add(Probe.Advice(code));
+   if(!crc&&!baseBad&&issues.All(x=>x=="MISSING"||x=="SHORT")){
+     if(fresh)c.Steps.Add("尚未识别 MSK。只管理模组可跳过。需要人机时先从作者获取配套原包，按「离线人机」引导导入。");
+     else if(issues.Count>0)c.Steps.Add("退出游戏和控制台，先备份。核实来源、版本和安全状态后再用配套作者安装包重新部署。若失败请保留原文件和首次报错。");
+     else if(!c.HasSolo)c.Steps.Add("尚未创建单人目录。在「离线人机」选择配套原包，确认后部署。");
+   }
+   if(c.Layout!=null&&(c.Layout.Different||c.Layout.Tools>1))c.Steps.Add(c.Layout.Advice);
+   if(!crc&&c.Source.Contains("未找到配套")&&!fresh)c.Steps.Add("没有核验到控制台。点「离线人机 → 指定查找目录」定位作者解压目录，也可以手选原始 ZIP。");
+   if(!crc&&last!="FROSTY"&&active>0&&c.Frost!=null&&c.Frost.Path==null)c.Steps.Add("构建模组时需要寒霜组件。可在下方选择 ZIP 或原管理器，或确认部署时下载。");
+   if(!crc&&total==0)c.Steps.Add("以前用过寒霜？点「重新定位 → 沿用寒霜方案」，选择原配置或 mods.json，再指定原来的 .fbmod 文件夹。");
+   if(!crc&&invalid>0)c.Steps.Add("本地模组页切到「待检查」，核对丢失或无法读取的模组。");
+   return c;
+ }
+ internal string Report(){
+   var sb=new StringBuilder("FieldKit 0.6.3  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
+   sb.AppendLine(Summary).AppendLine(Versions).AppendLine(Source).AppendLine(AuthorHint);
+   if(Layout!=null)sb.AppendLine(Layout.Summary).AppendLine(Layout.Advice);
+   if(Deep!=null)sb.AppendLine("资源可读性  "+Deep.Summary);
+   if(Last!=null)sb.AppendLine("上次操作  "+Last);
+   foreach(var t in Rows)sb.AppendLine(t.Name+"   ["+t.Code+"]  "+t.Detail+(t.Hash==null?"":"  "+t.Size+" B  SHA256 "+t.Hash));
+   sb.AppendLine("Frosty 1.0.6.3  "+(Frost?.Status??"未扫描")+"  "+Frost?.Warning);
+   foreach(var s in Steps)sb.AppendLine("· "+s);
+   return sb.ToString();
+ }
+}
+}

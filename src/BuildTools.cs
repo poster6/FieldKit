@@ -8,7 +8,7 @@ using System.Reflection;
 using System.Diagnostics;
 using System.Text;
 namespace FieldKit {
-static class BuildTools {
+static partial class BuildTools {
  internal const string Hash="C7CF94239BCFEB9203330DEBE7C68C8A02C07BB24DF44DDE8D69ACE934C69B19";
  const string Zip="FrostyModManager.zip", Url="https://github.com/CadeEvs/FrostyToolsuite/releases/download/v1.0.6.3/"+Zip;
 #if FIELDKIT_TEST
@@ -17,10 +17,9 @@ static class BuildTools {
  static string Root=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FieldKit","Tools","1063");
 #endif
  static string Side=>Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Zip);
- static string Cached=>Path.Combine(Root,Zip);
- internal static bool NeedDownload=>!File.Exists(Side)&&!File.Exists(Cached);
+ static string Cached=>Path.Combine(Root,"verified-"+Zip);
  static void Verify(Stream f){
-   if(f.Length!=83316582||Store.Fingerprint(f)!=Hash)throw new IOException("Frosty 1.0.6.3 压缩包校验失败。请移走错误文件后重试，或放入官方原包。");
+   if(f.Length!=ArchiveBytes||Store.Fingerprint(f)!=Hash)throw new IOException("Frosty 1.0.6.3 压缩包校验失败。请保留原文件，另选官方未重压的 ZIP。");
    f.Position=0;
  }
  internal static void Fetch(){
@@ -29,25 +28,27 @@ static class BuildTools {
    string tmp=Cached+"."+Guid.NewGuid().ToString("N");
    try{
     using(var client=new HttpClient{Timeout=TimeSpan.FromMinutes(8)}){
-     client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.2");
+     client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.3");
      client.MaxResponseContentBufferSize=83316582;
      var bytes=client.GetByteArrayAsync(Url).GetAwaiter().GetResult();
      using(var data=new MemoryStream(bytes))Verify(data);
      using(var output=new FileStream(tmp,FileMode.CreateNew))output.Write(bytes,0,bytes.Length);
     }
-    File.Move(tmp,Cached);
-   }catch(Exception e){throw new IOException("无法获取官方组件。可把 1.0.6.3 原版 "+Zip+" 放到 FieldKit.exe 旁再试。\n"+Url+"\n"+e.Message);}
+    Store.Regular(Cached);
+    if(File.Exists(Cached))File.Replace(tmp,Cached,null);else File.Move(tmp,Cached);
+   }catch(Exception e){throw new IOException("无法获取官方组件。可把 1.0.6.3 原版 "+Zip+" 放到 FieldKit.exe 旁再试。\n"+Url+"\n"+e.Message,e);}
    finally{if(File.Exists(tmp))File.Delete(tmp);}
  }
- static void Unpack(string folder){
-   var path=File.Exists(Side)?Side:Cached;Store.Regular(path);
-   using(var f=File.OpenRead(path)){
+ internal static void Unpack(string folder,string path){
+   LibraryHub.LocalOnly(path);
+   if(Directory.Exists(path))VerifyFolder(path,folder);
+   else using(var f=File.OpenRead(path)){
     Verify(f);
     using(var zip=new ZipArchive(f,ZipArchiveMode.Read)){
-      foreach(string file in new[]{"FrostyCore","FrostySdk","FrostyControls","FrostyHash","Profiles/BF1SDK","ThirdParty/liblz4.so.1.8.0","ThirdParty/libzstd.0.0.6","ThirdParty/libzstd.1.1.5","ThirdParty/libzstd.1.2.0","ThirdParty/libzstd.1.3.4","ThirdParty/LZMA","ThirdParty/zlibwapi","ThirdParty/Newtonsoft.Json"}){
-       string key="FrostyModManager/"+file+".dll";
+      foreach(string file in Pins.Keys){
+       string key="FrostyModManager/"+file;
        var item=zip.Entries.Single(e=>Store.Same(e.FullName.Replace('\\','/'),key));
-       var target=Path.Combine(folder,file+".dll");
+       var target=Path.Combine(folder,file);
        Directory.CreateDirectory(Path.GetDirectoryName(target));
        using(var input=item.Open())using(var output=new FileStream(target,FileMode.CreateNew))input.CopyTo(output);
       }
@@ -59,11 +60,13 @@ static class BuildTools {
  }
  public static void Run(string[] request,Action<string> status){
    Store.Regular(Root);Directory.CreateDirectory(Root);
-   if(NeedDownload){status("正在从 GitHub 获取 Frosty 1.0.6.3，约 80 MB…");Fetch();}
+   status("正在查找原包和已安装的 Frosty 组件…");
+   var source=FindFrosty(request[0],request[1]);
+   if(source.Path==null){status("正在从 GitHub 获取 Frosty 1.0.6.3，约 80 MB…");Fetch();}
    status("正在核对 SHA-256 和准备 BF1 组件…");
    string folder=Path.Combine(Root,Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
    try{
-    Unpack(folder);
+    Unpack(folder,source.Path??Cached);
     var cacheDir=Path.Combine(folder,"Caches");
     var index=Path.Combine(cacheDir,"bf1.cache");
     var cache=Path.Combine(Root,"bf1-"+Store.Sha(Path.Combine(request[0],@"Patch\layout.toc")).Substring(0,16)+"-"+Store.Sha(Path.Combine(request[0],@"Data\layout.toc")).Substring(0,16)+".cache");
@@ -85,7 +88,7 @@ static class BuildTools {
       }
       proc.WaitForExit();
       string msg=err.GetAwaiter().GetResult();
-      if(proc.ExitCode!=0)throw new IOException("构建器未完成。请核对游戏文件、可用空间和模组适配版本。\n"+msg.Substring(0,Math.Min(msg.Length,650)));
+      if(proc.ExitCode!=0)throw new IOException(Incidents.BuildMessage(msg));
     }
     if(!warm&&File.Exists(index))try{
      if(File.Exists(cache))File.Delete(cache);

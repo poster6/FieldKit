@@ -52,10 +52,12 @@ sealed class BotKit {
    Store.Regular(path);
    var f=new FileInfo(path);
    if(Store.Same(f.Extension,".zip")&&f.Exists){
-     var kit=All.FirstOrDefault(x=>x.Bytes==f.Length);
-     if(kit!=null&&Store.Sha(path)==kit.Zip)return kit;
+     if(All.Any(x=>x.Bytes==f.Length)){
+       var sha=Store.Sha(path);var kit=All.FirstOrDefault(x=>x.Bytes==f.Length&&x.Zip==sha);
+       if(kit!=null)return kit;
+     }
    }
-   throw new IOException("不是已核对的 AI Patch 原包。支持 0.8.1 开发包和 0.7.9 公开包。请勿重打包。");
+   throw new IOException(VersionWatch.Unverified(path));
  }
  public async Task<string> Prepare(string src,string home,CancellationToken token){
    if(src!=null&&Directory.Exists(src)){Verify(src);return src;}
@@ -73,7 +75,7 @@ sealed class BotKit {
      if(Url==null)throw new IOException("请选择与 0.5.1 配套的 0.8.1 开发版原包。");
      System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
      using(var http=new HttpClient{Timeout=TimeSpan.FromMinutes(4),MaxResponseContentBufferSize=Bytes}){
-      http.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.2");
+      http.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.3");
       using(var response=await http.GetAsync(Url,token).ConfigureAwait(false)){
        response.EnsureSuccessStatusCode();
        bytes=await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);

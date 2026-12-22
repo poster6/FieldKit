@@ -175,9 +175,6 @@ class Store {
    if(botHash=="B5D2334E66AA25A8F854F5CFA7F7D63EA49AA100FC20216C0E8E22DF6A035583")msk="Alpha v0.4";
    var recognized=BotKit.All.FirstOrDefault(kit=>kit.Ai==aiHash);
    if(recognized!=null)ai=recognized.Display;
-   else foreach(string p in Directory.GetDirectories(Game,"BF1BOT-AI-Patch*")){
-    if(aiHash!=""&&hash(Path.Combine(p,"files","dinput8.dll"))==aiHash){ai=Path.GetFileName(p);break;}
-   }
    Func<string,string,string> field=(p,k)=>{try{Regular(p);if(new FileInfo(p).Length<=1048576)return Convert.ToString(Js().Deserialize<Dict>(File.ReadAllText(p))[k]);}catch{}return "未知";};
    build=field(Path.Combine(Game,"version.json"),"build");
    pick=field(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BF1BOT-AI-Patch","gui",".gui_state.json"),"launch_profile");

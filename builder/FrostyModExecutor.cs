@@ -711,7 +711,9 @@ namespace Frosty.ModSupport
 
                 am = new AssetManager(fs, rm);
                 am.SetLogger(logger);
+                FieldKitBuilder.Phase = "INDEX";
                 am.Initialize(additionalStartup: false);
+                FieldKitBuilder.Phase = "MODS";
 
                 cancelToken.ThrowIfCancellationRequested();
                 Logger.Log("Loading Mods");
@@ -773,6 +775,7 @@ namespace Frosty.ModSupport
                 cancelToken.ThrowIfCancellationRequested();
                 List<SymLinkStruct> cmdArgs = new List<SymLinkStruct>();
                 fs.ResetManifest();
+                        FieldKitBuilder.Phase = "WRITE";
                         Logger.Log("Creating ModData");
 
                         // create mod path

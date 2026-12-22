@@ -13,31 +13,8 @@ sealed class BotPlan {
  public bool Installed,Ready;
  public bool Available=>Source!=null||Kit.Url!=null;
  public bool CanStart=>Installed&&Available&&Issue==null;
- public static string Digest(string path){
-   Store.Regular(path);if(!File.Exists(path))return null;
-   if(new FileInfo(path).Length>128*1024*1024)throw new IOException("组件大小异常，请核对文件。");
-   return Store.Sha(path);
- }
  public string RootIssue,SoloIssue,SourceHint;
- static string CheckFile(string path,string expected=null,long min=1){
-   var file=Path.GetFileName(path);
-   try{
-     Store.Regular(path);
-     if(!File.Exists(path))return "缺少 "+file;
-     if(new FileInfo(path).Length<min)return file+" 为空或不完整";
-     if(expected!=null){
-       string actual=Digest(path);
-       if(actual!=expected){
-         foreach(var k in BotKit.All){
-           if(actual==k.Bot)return file+" 检测到 MSK "+k.Msk+"，版本不匹配";
-           if(actual==k.Ai)return file+" 检测到 AI Patch "+k.Version+"，版本不匹配";
-         }
-         return file+" 与已支持版本不符";
-       }
-     }
-     return null;
-   }catch(Exception e)when(Locations.Skip(e)){return file+" 无法读取或为链接";}
- }
+ static string CheckFile(string path,string expected=null,long min=1)=>Probe.Read(path,expected,min).Problem;
  static string Issues(string prefix,params string[] checks){
    var list=checks.Where(s=>s!=null).ToArray();
    return list.Length==0?null:prefix+string.Join("，",list)+"。";
@@ -51,15 +28,15 @@ sealed class BotPlan {
    FirstRun.Check(game);
    var plan=new BotPlan{Game=game};
    string solo=Path.Combine(game,"BF1BOT_Alpha_Solo"),dll=Path.Combine(game,"dinput8.dll");
-   string root=null,local=null;
-   try{root=Digest(dll);}catch(Exception e)when(Locations.Skip(e)){plan.RootIssue="游戏根目录 dinput8.dll 无法读取或为链接。";}
-   bool hasSolo=Directory.Exists(solo);
-   if(hasSolo)try{local=Digest(Path.Combine(solo,"bf1bot.dll"));}catch(Exception e)when(Locations.Skip(e)){}
+   var file=Probe.Read(dll,digest:true);
+   if(!file.Good&&file.Code!="MISSING")plan.RootIssue="游戏根目录 "+file.Problem+"。";
+   var root=file.Hash;
+   string local=root==null&&Probe.DirectoryState(solo)=="OK"?Probe.Read(Path.Combine(solo,"bf1bot.dll"),digest:true).Hash:null;
    return Classify(plan,game,home,selected,classic,extra,root,local);
  }
  static BotPlan Classify(BotPlan plan,string game,string home,string selected,bool classic,string extra,string root,string local){
    var solo=Path.Combine(game,"BF1BOT_Alpha_Solo");
-   bool hasSolo=Directory.Exists(solo);
+   var state=Probe.DirectoryState(solo);bool hasSolo=state=="OK";
    var found=BotKit.All.FirstOrDefault(k=>k.Bot==root);
    var hint=found??BotKit.All.FirstOrDefault(k=>k.Bot==local);
    var pick=selected==null?null:BotKit.Identify(selected);
@@ -75,7 +52,7 @@ sealed class BotPlan {
        plan.RootIssue="检测到既有组件，但游戏根目录缺少 MSK 的 dinput8.dll。请确认游戏位置。";
    }else plan.RootIssue=Issues("游戏根目录内",CheckFile(Path.Combine(game,"navigation.bf1pack"),null,1024*1024),CheckFile(Path.Combine(game,"config.txt")));
    if(hasSolo)plan.SoloIssue=CheckSolo(solo,plan.Kit);
-   else if(File.Exists(solo))plan.SoloIssue="存在同名文件 BF1BOT_Alpha_Solo，无法创建单人目录。";
+   else if(state!="MISSING")plan.SoloIssue="BF1BOT_Alpha_Solo "+(state=="FILE"?"是同名文件":Probe.Reason(state))+"。";
    plan.Issue=plan.RootIssue??plan.SoloIssue;
    plan.Ready=hasSolo&&plan.Installed&&plan.Issue==null;
    return plan;

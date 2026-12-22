@@ -67,7 +67,7 @@ partial class App {
     plan=preview?BotPlan.Inspect(game,BotKit.Home,pick,legacy,extra):
        await Task.Run(()=>BotPlan.Inspect(game,BotKit.Home,pick,legacy,extra));
    }catch(Exception ex){
-    pending.Text="未能完成检查\n"+ex.Message;right.Children.Add(ActionBtn("重新选择 AI 包",PickKit));
+    pending.Text="未能完成检查，请点右上角「一键诊断」。\n"+ex.Message;right.Children.Add(ActionBtn("重新选择 AI 包",PickKit));
     right.Children.Add(ActionBtn("清除手动选择",()=>{botZip=null;ShowBots();}));return;
    }
    if(number!=scanNumber||page!=4)return;
@@ -80,12 +80,12 @@ partial class App {
      plan.RootIssue!=null?"需检查":plan.Installed?"已识别":"待导入",plan.Installed&&plan.RootIssue==null);
    BotRow(left,"03",plan.Kit.Display,plan.Source==null?plan.SourceHint+(plan.Available?"可从作者 GitHub 下载约 13 MB，校验后解压到本机。":"请选择作者发布的 0.8.1 开发版 ZIP，公开版 0.7.9 适配另一组合。"):
     (Directory.Exists(plan.Source)?"已核对控制台目录":"已核对原始 ZIP")+"\n"+plan.Source,
-    plan.Source==null?plan.SourceHint+(plan.Available?"可下载":"缺少原包"):"校验一致",plan.Source!=null);
+    plan.Source==null?(plan.Available?"可下载":"待核验"):"校验一致",plan.Source!=null);
    BotRow(left,"04","单人环境",plan.SoloIssue??(plan.Ready?"启动将使用控制台中已保存的对局参数。":plan.Installed?"使用作者控制台部署单人环境，完成后再检查。":"导入 MSK 后返回这里，重新检测即可继续。"),plan.SoloIssue!=null?"需检查":plan.Ready?"已识别":plan.CanStart?"可部署":"待准备",plan.Ready);
    if(searchFolder!=null)Add(left,Para("本次附加查找目录  "+searchFolder,12),0,0,8);
    if(plan.Source==null)Add(left,Para("已查找程序、游戏及 MOD、FieldKit 缓存、下载和桌面常用位置。可指定其他目录。",12),0,0,8);
    var tools=Horizontal();Add(left,tools,0,0,17);
-   if(plan.Available)tools.Children.Add(ActionBtn("更换 AI 包",PickKit));
+   if(plan.Available||plan.Issue!=null)tools.Children.Add(ActionBtn(plan.Available?"更换 AI 包":"选择 AI 原包",PickKit));
    if(!plan.Installed&&plan.Issue==null){
      var choose=ActionBtn(plan.Kit==BotKit.Alpha4?"切到 MSK 0.5.1":"使用 MSK 0.4 组合",()=>{botZip=null;classic=plan.Kit!=BotKit.Alpha4;ShowBots();});
      choose.Margin=new Thickness(plan.Available?8:0,0,0,0);tools.Children.Add(choose);
@@ -114,9 +114,13 @@ partial class App {
    links.Children.Add(ActionBtn("MSK 作者动态",()=>Site("https://space.bilibili.com/519603070/dynamic")));
    var ai=ActionBtn("AI 作者动态",()=>Site("https://space.bilibili.com/456388089/dynamic"));ai.Margin=new Thickness(8,0,0,0);links.Children.Add(ai);
    Add(right,Para("仅限离线使用。校验一致不代表安全，遇安全软件告警请停止并核实。",12,"904310"),0,0,14);
-   botNotice=Para(message??(plan.Issue!=null?"请先备份存档，按上方文件提示核对版本，再用匹配的作者控制台修复。":(!plan.Available?"需要匹配版本的 AI 控制台原包。":plan.CanStart?"准备就绪。启动前会列出将要执行的操作。":"先在作者控制台完成基础人机组件导入。")),13);
+   botNotice=Para(message??(plan.Issue!=null?"点「一键诊断」查看处理步骤、备份进度并核对版本。不要覆盖原文件。":(!plan.Available?"需要匹配版本的 AI 控制台原包。":plan.CanStart?"准备就绪。启动前会列出将要执行的操作。":"先在作者控制台完成基础人机组件导入。")),13);
    botNotice.Margin=new Thickness(0,0,14,0);Add(lower,botNotice);
    var buttons=Horizontal();Add(lower,buttons,0,1);
+   if(plan.Issue!=null){
+     buttons.Children.Add(ActionBtn("一键诊断",Diagnostics,true));
+     return;
+   }
    if(plan.CanStart){
     var open=ActionBtn("参数控制台",()=>RunBots(plan,true,false));open.Margin=new Thickness(0,0,9,0);buttons.Children.Add(open);
    }
@@ -159,7 +163,7 @@ partial class App {
     var text=plan.Kit.Display+"   ·   MSK "+plan.Kit.Msk+"\n"+lib.Game+"\n\n"+
       (plan.Source==null?"从作者 GitHub 获取补丁并校验。\n":"控制台来源  "+plan.Source+"\n")+
       (panel?"仅打开作者控制台，导入和安装由你在控制台确认。":
-       (build?"构建 "+lib.Active.Count()+" 个模组到 ModData\\FieldKit。"+(BuildTools.NeedDownload?"需要联网下载约 80 MB 的 Frosty。":"")+"\n":"")+
+       (build?"构建 "+lib.Active.Count()+" 个模组到 ModData\\FieldKit。"+BuildTools.Consent+"\n":"")+
        (mods&&lib.Conflicts>0?"注意，存在 "+lib.Conflicts+" 对资源冲突。\n":"")+
        (plan.Ready?"":"运行作者部署命令，写入单人环境。"+(plan.Kit==BotKit.Alpha51?"该命令也会准备独立服文件，不开服。":"")+"\n")+
        "临时选择"+(mods?" FieldKit 方案":"原游戏资源")+"，通过作者控制台启动单人离线，命令返回后恢复原方案。")+
@@ -176,6 +180,7 @@ partial class App {
      plan.CheckSame(BotPlan.Inspect(lib.Game,BotKit.Home,selected,old,extra));
      return BotSession.Dispatch(lib,plan,folder,panel,mods,SessionProfile.State,BotSession.Call,progress);
     });
+    if(!panel)lastIncident=null;
     submitted=!panel;Maintenance.Log(lib,panel?"offline.console":"offline.request");Render(true);
    }catch(Exception ex){w.IsEnabled=true;Error(ex);result="操作未完成，请查看提示并重新检查。";}
    finally{w.IsEnabled=true;deploying=false;if(result!=null)ShowBots(result);}

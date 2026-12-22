@@ -41,6 +41,7 @@ static class Locations {
      FirstRun.Check(path);return true;
    }catch(Exception e)when(Skip(e)){return false;}
  }
+ internal static string Downloads()=>Reg(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders","{374DE290-123F-4565-9164-39C4925E467B}")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
  internal static string Detect(){
    for(var d=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);d!=null;d=d.Parent)
      if(ValidGame(d.FullName))return d.FullName;
@@ -135,8 +136,7 @@ static class Locations {
    s.Search(Path.Combine(mod,"bf1_retail_bot"),0);
    s.Search(app,2);s.Search(game,0);s.Search(Path.Combine(mod,"FieldKit下载"),1);
    s.Search(home,2);s.Search(mod,4);s.Search(game,2);
-   var down=Reg(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders","{374DE290-123F-4565-9164-39C4925E467B}");
-   s.Search(down??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),3,true);
+   s.Search(Downloads(),3,true);
    s.Search(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),2,true);
    return s;
  }
