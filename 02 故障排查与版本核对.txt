@@ -1,4 +1,4 @@
-FIELDKIT    /    0.6.4    /    诊断与恢复指引
+FIELDKIT    /    0.6.5    /    诊断与恢复指引
 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站）
 特别感谢 MSK 作者 bili_19547018715 与 AI Patch 作者林-hanhan
 

@@ -2,6 +2,8 @@
 // FieldKit · 第一作者 GPT-6.3 Astra  联合作者 开个玩啸（B 站）
 using System;
 using System.IO;
+using System.Linq;
+using Dict=System.Collections.Generic.Dictionary<string,object>;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,6 +15,50 @@ internal static class BiliTests {
    if(!result)throw new Exception(message);Console.Error.WriteLine("PASS "+message);
  }
  static async Task RunCases(){
+   var plan=VideoQuery.Plan("");
+   Expect(plan.Length==5&&plan.Any(q=>q.Latest)&&plan.Any(q=>q.Term.Contains("战地一")),"default discovery variants");
+   Expect(VideoQuery.Plan("载具").All(q=>q.Term.Contains("载具")),"topic preserved in expanded queries");
+   Expect(VideoQuery.Plan("BF1 载具")[0].Term=="BF1 载具","existing game prefix kept");
+   Expect(new VideoQuery("载具 &a=b").Query.EndsWith("%26a%3Db"),"URL escapes custom terms");
+   string url="https://search.bilibili.com/video?keyword=BF1%20MOD&order=pubdate";
+   Expect(Station.Same(url,"https://search.bilibili.com/zh-Hans/video/?order=pubdate&keyword=BF1+MOD&from=nav")
+     &&!Station.Same(url,url+"&page=2")&&!Station.Same(url,url.Replace("BF1","BF5")),"search page identity");
+   var cards=new List<Dict>();
+   for(int i=0;i<32;i++)cards.Add(new Dict{{"bvid","BV"+i.ToString("D10")},{"title","<em>战地一</em> 载具模组 "+i},{"author","作者"},{"pubdate",long.MaxValue}});
+   cards.Add(cards[0]);
+   cards.Add(new Dict{{"bvid","BVabcdef1234"},{"title","战地5 武器模组"}});
+   cards.Add(new Dict{{"bvid","bad"},{"title","战地1 MOD"}});
+   cards.Add(new Dict{{"bvid","BVabcdef1235"},{"title","武器贴图替换"},{"tag","战地1"}});
+   var response=new Dict{{"code",0},{"data",new Dict{{"result",cards}}}};
+   var videos=Net.Videos(response);
+   Expect(videos.Count==33&&videos[0].Title.StartsWith("战地一")&&videos.All(x=>x.VideoClue&&!x.CanGet&&!x.Update),"read past 20, reject invalid BV and wrong game, keep tag hits");
+   Expect(!VideoQuery.Broad(videos.First())&&VideoQuery.Broad(videos.Last()),"keep ambiguous titles under broader results");
+   var dup=new Station.Row{id="BVabcdef1236",title="战地1 离线人机 v0.5.6"};
+   VideoQuery.Merge(videos,Station.Parse(dup,"video"));
+   dup.uid=Station.AuthorId(false);
+   Expect(!VideoQuery.Merge(videos,Station.Parse(dup,"video"))&&videos.Last().Repo=="MSK","duplicate keeps verified attribution");
+   var responsePost=new Dict{{"code",0},{"data",new Dict{{"items",new[]{new Dict{
+     {"id_str","1234567890123456"},{"modules",new Dict{
+       {"module_author",new Dict{{"mid",Station.AuthorId(false)}}},
+       {"module_dynamic",new Dict{{"major",new Dict{{"archive",new Dict{{"bvid",dup.id},{"title",dup.title}}}}}}}
+     }}
+   }}}}}};
+   var linked=Net.DynamicFeed(false,responsePost).Single();
+   Expect(linked.Page==videos.Last().Page&&!VideoQuery.Merge(videos,linked),"video and linked publisher post share BV");
+   Expect(Net.Query(new Mod("战地1 手枪再平衡.fbmod"))=="战地1 手枪再平衡","local lookup respects non-AWER mod names");
+   var test=new Catalog();var pause=new BiliHealth();int attempts=0;
+   await test.DiscoverVideos(plan,(q,t)=>{
+     if(++attempts==3)throw new IOException("HTTP 412");
+     return Task.FromResult(videos);
+   },pause,CancellationToken.None,0);
+   Expect(attempts==3&&test.Items.Count==videos.Count&&pause.Minutes==15,"partial video results deduplicate and stop on access limit");
+   await test.DiscoverVideos(plan,(q,t)=>{attempts++;return Task.FromResult(videos);},pause,CancellationToken.None,0);
+   Expect(attempts==3,"skip further automatic video searches in cooldown");
+   var cancel=new CancellationTokenSource();
+   try{
+     await new Catalog().DiscoverVideos(plan,(q,t)=>{cancel.Cancel();return Task.FromResult(videos);},new BiliHealth(),cancel.Token,0);
+     throw new Exception("video cancellation ignored");
+   }catch(OperationCanceledException){Expect(true,"cancel pending video results");}
    var opts=new Options{LookUp=true};
    var ct=CancellationToken.None;
    var now=DateTime.UtcNow;

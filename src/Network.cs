@@ -61,6 +61,7 @@ class Entry {
  public long Bytes;
  public string Cached="";
  public bool Update,Picked;
+ public bool VideoClue=>Origin=="B 站"&&Page.StartsWith("https://www.bilibili.com/video/",StringComparison.Ordinal);
  public bool CanGet=>Url!=""&&Bytes>0&&Bytes<=4L*1024*1024*1024&&Hash.Length==64&&Net.DownloadUrl(this);
  public bool Mod=>Asset.EndsWith(".fbmod",StringComparison.OrdinalIgnoreCase);
  public bool Zip=>Asset.EndsWith(".zip",StringComparison.OrdinalIgnoreCase);
@@ -93,7 +94,7 @@ static partial class Net {
    ServicePointManager.DefaultConnectionLimit=10;
    var h=new HttpClientHandler{UseCookies=false,AllowAutoRedirect=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate};
    var c=new HttpClient(h){Timeout=Timeout.InfiniteTimeSpan};
-   c.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.4");return c;
+   c.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.5");return c;
  }
  static readonly HttpClient Http=Client();
  public static bool RepoOK(string name)=>Regex.IsMatch(name??"",@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,70}/[A-Za-z0-9][A-Za-z0-9_.-]{0,110}$")&&!name.Contains("..");
@@ -192,7 +193,8 @@ static partial class Net {
      var dy=obj(modules,"module_dynamic");var archive=obj(obj(dy,"major"),"archive");
      string title=Val(archive,"title"),body=Val(obj(dy,"desc"),"text");
      if(title.Length>0)body=title+" "+body+" "+Val(archive,"desc");
-     var row=new Station.Row{id=Val(el,"id_str"),title=title,body=body};
+     var bv=Val(archive,"bvid");
+     var row=new Station.Row{id=Regex.IsMatch(bv,@"^BV[A-Za-z0-9]{10}\z")?bv:Val(el,"id_str"),title=title,body=body};
      long time;if(long.TryParse(Val(author,"pub_ts"),out time)&&time>0&&time<253402300800L)
        row.date=DateTimeOffset.FromUnixTimeSeconds(time).LocalDateTime.ToString("yyyy-MM-dd");
      var entry=Station.Parse(row,ai?"AI 动态":"MSK");
@@ -205,22 +207,8 @@ static partial class Net {
    return DynamicFeed(ai,Json().Deserialize<Dict>(result));
  }
  public static string Query(Mod m){
-   string name=m.Name.Contains("再平衡")?"AWER 再平衡 "+m.Name.Split('·')[0]:m.Name;
-   return "战地1 "+Clean(Regex.Replace(name,@"[^\p{L}\d ]"," "),32);
- }
- public static async Task<Entry> FindVideo(Mod m,CancellationToken ct){
-   string q=Query(m);
-   var json=Json().Deserialize<Dict>(await Text("https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword="+Uri.EscapeDataString(q),ct));
-   if(Val(json,"code")!="0")throw new IOException("检索受限 "+Val(json,"code"));
-   foreach(var r in Children(json["data"] as Dict,"result").Take(4)){
-    var title=Clean(WebUtility.HtmlDecode(Regex.Replace(Val(r,"title"),"<[^>]*>","")),100);
-    var id=Val(r,"bvid");if(!Regex.IsMatch(id,@"^BV[A-Za-z0-9]+$")||!Regex.IsMatch(title,@"(?i)战地|bf1|battlefield"))continue;
-    string name=Clean(Val(r,"author"),45);
-    var date=long.TryParse(Val(r,"pubdate"),out long t)?DateTimeOffset.FromUnixTimeSeconds(t).LocalDateTime.ToString("yyyy-MM-dd"):"";
-    return new Entry{Repo=name,Date=date,Title="线索 · "+title,Origin="B 站",Intro="请确认是否与「"+m.Name+"」同一项目",Kind="模组",
-     Body=Trim(title+" "+Val(r,"description"),800),Tag="待核实",Page="https://www.bilibili.com/video/"+id+"/"};
-   }
-   return null;
+   string name=Clean(Regex.Replace(m.Name??"",@"[^\p{L}\d ]"," "),32);
+   return Regex.IsMatch(name,VideoQuery.Game,RegexOptions.IgnoreCase)?name:"战地1 "+name;
  }
  public static int Apply(List<Entry> items,string response){
    int start=response.IndexOf('['),end=response.LastIndexOf(']');

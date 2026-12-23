@@ -28,7 +28,7 @@ static partial class BuildTools {
    string tmp=Cached+"."+Guid.NewGuid().ToString("N");
    try{
     using(var client=new HttpClient{Timeout=TimeSpan.FromMinutes(8)}){
-     client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.4");
+     client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.5");
      client.MaxResponseContentBufferSize=83316582;
      var bytes=client.GetByteArrayAsync(Url).GetAwaiter().GetResult();
      using(var data=new MemoryStream(bytes))Verify(data);

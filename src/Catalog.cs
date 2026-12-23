@@ -82,38 +82,51 @@ partial class Catalog {
     Log.Add(pair.Key);if(pair.Value!=null){SourceCount++;Items.AddRange(pair.Value);}
    }
    ct.ThrowIfCancellationRequested();
-   if(!opts.WebCheck)await CheckAuthors(Net.Bili,gate,ct);
+   if(!opts.WebCheck){
+     await CheckAuthors(Net.Bili,gate,ct);
+     if(gate.Minutes==0){
+       notify("按综合与最新发布查找 B 站模组视频…");
+       await DiscoverVideos(VideoQuery.Plan(keyword).Take(3),Net.SearchVideos,gate,ct);
+     }
+   }
    When=DateTime.Now.ToString("MM-dd HH:mm");
-   Match(db);CheckCache(db,ct);
+   CheckCache(db,ct);
    var unmatched=db.Mods.Where(m=>!Items.Any(x=>x.Asset!=""&&Entry.Series(x.Asset)==Entry.Series(m.File))).ToList();
    Log.Add("\n未可靠匹配发布源的本地包（不能断定已是最新版）\n"+string.Join("\n",unmatched.Select(m=>m.File+"   "+m.Version)));
    if(CanLookup(opts,gate)&&unmatched.Any()){
      notify("按本机模组名称查找 B 站更新线索…");
      int done=0;
-     foreach(var m in unmatched.Take(15)){
+     foreach(var m in unmatched.GroupBy(Net.Query,StringComparer.OrdinalIgnoreCase).Select(g=>g.First()).Take(15)){
        try{
-         var hit=await Net.FindVideo(m,ct);
-         if(hit!=null&&!Items.Any(x=>x.Page==hit.Page))Items.Add(hit);
+         var hits=await Net.SearchVideos(new VideoQuery(Net.Query(m)),ct);
+         int added=0;
+         foreach(var hit in hits){
+           if(Items.Any(x=>Station.Duplicate(x,hit)))continue;
+           hit.Intro+="   ·   核对「"+Net.Clean(m.Name,35)+"」";
+           if(VideoQuery.Merge(Items,hit)&&++added==5)break;
+         }
          done++;await Task.Delay(650,ct);
        }catch(Exception e){ct.ThrowIfCancellationRequested();if(BiliHealth.Restricted(e)){gate.Pause();BiliNotice=gate.Hint;}Log.Add("B 站按名称查找 · "+Net.Failure(e)+"，已停止批量查询");break;}
      }
-     Log.Add("本轮 B 站按名查找 "+done+" / "+unmatched.Count+"，每次最多 15 条。");
+     Log.Add("本轮 B 站按名查找 "+done+" 组，每轮最多查 15 个不同名称，每组最多新增 5 条。");
    }
-   if(!opts.Ready||Items.Count==0){
+   Match(db);
+   var analysis=Items.Where(x=>!x.VideoClue).ToList();
+   if(!opts.Ready||analysis.Count==0){
      Log.Add(!opts.Ready?"基础模式 · 使用公开发布信息和本地版本对照，不请求 AI。":"未取得候选项，不消耗模型额度。");return;
    }
    int batch=opts.Cli?12:8;
-   for(int i=0;i<Items.Count;i+=batch){
+   for(int i=0;i<analysis.Count;i+=batch){
     ct.ThrowIfCancellationRequested();
-    notify(opts.Label+" 正在核对依赖和版本   "+(i/batch+1)+" / "+((Items.Count+batch-1)/batch));
-    try{Explained+=await Net.Explain(opts,Items.Skip(i).Take(batch).ToList(),Device,ct);}
+    notify(opts.Label+" 正在核对依赖和版本   "+(i/batch+1)+" / "+((analysis.Count+batch-1)/batch));
+    try{Explained+=await Net.Explain(opts,analysis.Skip(i).Take(batch).ToList(),Device,ct);}
     catch(Exception ex){ct.ThrowIfCancellationRequested();Log.Add("AI 分析 · "+Net.Failure(ex)+"，保留原始资料");break;}
    }
    foreach(var x in Items.Where(m=>m.Verdict=="AI 候选")){
      if(!HasVersionEvidence(Device,x.Body))
        x.Verdict="待核实";
    }
-   Log.Add("AI 处理条目   "+Explained+" / "+Items.Count);
+   Log.Add("AI 处理条目   "+Explained+" / "+analysis.Count+"（视频线索仅在本机展示）");
  }
 }
 }

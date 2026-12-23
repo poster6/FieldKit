@@ -133,13 +133,13 @@ partial class App{
          catalog.Log.AddRange(station.Journal);
          int count=0;
          foreach(var entry in station.Found){
-           if(catalog.Items.Any(x=>Station.Duplicate(x,entry)))continue;
-           catalog.Items.Add(entry);count++;
+           if(VideoQuery.Merge(catalog.Items,entry))count++;
          }
          catalog.When=DateTime.Now.ToString("MM-dd HH:mm");catalog.Match(lib);
          if(count>0)catalog.SourceCount++;
          catalog.Log.Add("B 站网页 · 合并 "+count+" 项，仅作本地对照。");
-         onlineTab=6;active=null;
+         videoFilter.Clear();onlineTab=6;active=null;
+         if(station.Found.All(VideoQuery.Broad))broadVideos.IsChecked=true;
          if(!busy){if(page==3)Page(1);else if(page==1)ShowItems();}
          Message("B 站新增 "+count+" 项。"+(station.Incomplete?"部分核查未完成，请核对作者动态。":"视频线索请核对原文。"));
        }catch(Exception ex){Message("网页结果处理失败 · "+Net.Failure(ex));}

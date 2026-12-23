@@ -14,7 +14,12 @@ using static System.Windows.VerticalAlignment;
 namespace FieldKit{
 partial class App{
  Catalog catalog=new Catalog();
- TextBox keyword;
+ TextBox keyword,videoFilter;
+ CheckBox broadVideos;
+ StackPanel broadBox;
+ TextBlock broadLabel;
+ TextBlock videoHint;
+ Grid localBox;
  Button find,cancel,accept,getOnly;
  ListBox list;
  StackPanel inspect,filters;
@@ -28,13 +33,13 @@ partial class App{
    var header=GridOf("*,188,10,A,A,A");header.Margin=new Thickness(26,0,26,0);Add(root,header);
    var stack=new StackPanel{VerticalAlignment=Center};Add(header,stack);
    Add(stack,Label("在线发现",20,"1C4339",true));Add(stack,Label(Catalog.Key(lib),12,"61776B"),0,0,3);
-   keyword=Input("");keyword.MaxLength=44;keyword.ToolTip="输入检索词，例如 vehicles，留空搜索 BF1BOT";
+   keyword=Input("");keyword.MaxLength=44;keyword.ToolTip="关键词会用于 GitHub 和 B 站检索。留空查找战地 1 模组，或输入武器、载具、作者等。";
    keyword.KeyDown+=(s,e)=>{if(e.Key==Key.Enter)RunScan();};
    var query=new Grid();Add(header,query,0,1);query.Children.Add(keyword);
    var hint=Label("补充搜索词（可选）",12,"768D80");hint.Margin=new Thickness(11,0,0,0);hint.IsHitTestVisible=false;query.Children.Add(hint);
    keyword.TextChanged+=(s,e)=>hint.Visibility=keyword.Text==""?Visibility.Visible:Visibility.Collapsed;
    find=ActionBtn("搜索并检查更新",RunScan,true);Add(header,find,0,4);
-   webButton=ActionBtn("B 站查新",()=>Browse(keyword.Text.Trim()==""?"authors":"search"));webButton.Margin=new Thickness(0,0,8,0);Add(header,webButton,0,3);
+   webButton=ActionBtn("B 站查新",()=>Browse("expand"));webButton.ToolTip="从官网扩展搜索视频，留空查找战地 1 模组，也可以只输入主题。";webButton.Margin=new Thickness(0,0,8,0);Add(header,webButton,0,3);
    cancel=ActionBtn("停止",()=>stop?.Cancel());cancel.Margin=new Thickness(8,0,0,0);cancel.Visibility=Visibility.Collapsed;Add(header,cancel,0,5);
    var body=GridOf("*,16,337");body.Margin=new Thickness(26,0,26,0);Add(root,body,1);
    var left=GridOf("*","54,3,*,42");Add(body,Card(left,0));
@@ -44,9 +49,23 @@ partial class App{
    list=new ListBox{BorderThickness=new Thickness(0),Background=Brushes.Transparent};
    ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);ScrollViewer.SetCanContentScroll(list,false);
    list.SelectionChanged+=(s,e)=>{if(list.SelectedItem is ListBoxItem it){active=it.Tag as Entry;Inspect();}};
-   Add(left,list,2);var info=GridOf("*,A");info.Margin=new Thickness(15,0,13,0);
+   Add(left,list,2);var info=GridOf("*,A,A");info.Margin=new Thickness(15,0,13,0);
    countText=Label("等候检索",12,"627265");Add(info,countText);
-   var sourcesBtn=ActionBtn("查看核查记录",LogWindow);sourcesBtn.Height=28;sourcesBtn.FontSize=12;Add(info,sourcesBtn,0,1);Add(left,info,3);
+   videoFilter=Input("");videoFilter.Height=29;
+   videoFilter.ToolTip="在已带回的 B 站结果中筛选标题、UP 主或 BV 号，不联网";
+   videoFilter.TextChanged+=(s,e)=>{if(onlineTab==6)ShowItems();};
+   localBox=new Grid{Visibility=Visibility.Collapsed};Add(info,localBox);localBox.Children.Add(videoFilter);
+   videoHint=Label("筛选标题、UP 主或 BV 号",12,"768D80");
+   videoHint.IsHitTestVisible=false;videoHint.Margin=new Thickness(9,0,0,0);
+   localBox.Children.Add(videoHint);
+   broadVideos=new CheckBox{VerticalAlignment=Center,Margin=new Thickness(0,0,5,0),
+    ToolTip="同时显示标题未明确写出战地 1 或模组的视频。可能包含无关结果。"};
+   broadBox=Horizontal();broadBox.Margin=new Thickness(8,0,8,0);broadBox.Visibility=Visibility.Collapsed;
+   broadLabel=Label("",12,"52685F");broadLabel.Cursor=Cursors.Hand;
+   broadLabel.MouseLeftButtonUp+=(s,e)=>{broadVideos.IsChecked=broadVideos.IsChecked!=true;ShowItems();};
+   broadBox.Children.Add(broadVideos);broadBox.Children.Add(broadLabel);
+   broadVideos.Click+=(s,e)=>ShowItems();Add(info,broadBox,0,1);
+   var sourcesBtn=ActionBtn("查看核查记录",LogWindow);sourcesBtn.Height=28;sourcesBtn.FontSize=12;Add(info,sourcesBtn,0,2);Add(left,info,3);
    inspect=new StackPanel{Margin=new Thickness(0,0,6,0)};
    Add(body,Card(new ScrollViewer{Content=inspect,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},18),0,2);
    var foot=GridOf("*,A,A,A");foot.Margin=new Thickness(26,0,26,0);Add(root,foot,2);
@@ -73,6 +92,12 @@ partial class App{
  }
  void ShowItems(){
    var all=catalog.Items;
+   int broad=all.Count(VideoQuery.Broad);
+   broadLabel.Text="含宽泛结果 "+broad;
+   broadBox.Visibility=broad>0?Visibility.Visible:Visibility.Collapsed;
+   if(broad>0&&broadVideos.IsChecked!=true)all=all.Where(x=>!VideoQuery.Broad(x)).ToList();
+   countText.Visibility=onlineTab==6?Visibility.Collapsed:Visibility.Visible;
+   localBox.Visibility=onlineTab==6?Visibility.Visible:Visibility.Collapsed;
    filters.Children.Clear();
    bool aiView=settings.Ready&&(catalog.When==null||catalog.Explained>0);
    var group=new[]{all,all.Where(x=>x.Update).ToList(),all.Where(x=>x.Kind=="模组").ToList(),all.Where(x=>x.Kind!="模组").ToList(),all.Where(x=>x.Picked).ToList(),all.Where(x=>aiView?x.Verdict=="AI 候选":x.Rule=="可导入").ToList(),all.Where(x=>x.Origin=="B 站").ToList()};
@@ -81,15 +106,26 @@ partial class App{
      b.BorderThickness=new Thickness(0);b.Background=B(i==onlineTab?"225446":"FFFFFF");b.Foreground=B(i==onlineTab?"FFFFFF":"46665A");b.Height=31;b.Padding=new Thickness(7,0,7,0);b.Margin=new Thickness(0,0,2,0);filters.Children.Add(b);
    }
    list.Items.Clear();
-   var items=group[onlineTab].OrderByDescending(x=>x.Update).ThenByDescending(x=>x.Verdict=="AI 候选").ToList();
+   var items=group[onlineTab].OrderByDescending(x=>x.Update).ThenByDescending(x=>x.Verdict=="AI 候选").ThenByDescending(x=>onlineTab==6?(x.Kind=="核心"?4:VideoQuery.Score(x)):0).ToList();
+   if(onlineTab==6){
+     var q=videoFilter.Text.Trim();
+     if(q!="")items=items.Where(x=>(x.Title+" "+x.Intro+" "+x.Page).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0).ToList();
+     videoHint.Visibility=q==""?Visibility.Visible:Visibility.Collapsed;
+   }
    if(!items.Contains(active))active=items.FirstOrDefault();
+
    if(items.Count==0){
     var empty=new StackPanel{Margin=new Thickness(34,32,28,12)};
+    if(catalog.Items.Count>0&&onlineTab==6){
+      Add(empty,Label("没有符合当前筛选的 B 站结果",18,"1A463A",true));
+      Add(empty,Para("清空下方筛选词，或勾选「含宽泛结果」查看标题不明确的视频。也可以点「B 站查新」继续搜索。",14));
+    }else{
     Add(empty,Label(all.Count==0?"从本机版本开始查找":"这个分类暂时没有条目",20,"1A463A",true));
-    Add(empty,Para(all.Count==0?"点击右上角「搜索并检查更新」查询公开发行页。连接模型后，助手会根据本机 MSK、AI 补丁和 Frosty 版本整理中文建议。":"未匹配到新版本的项目可能缺少公开发布记录。查看核查记录可了解来源状态。",14),0,0,10);
+    Add(empty,Para(all.Count==0?"点「搜索并检查更新」查发布页和 B 站视频，或点「B 站查新」在官网扩展搜索。视频线索只在本机展示，不需要 AI。":"未匹配到新版本的项目可能缺少公开发布记录。查看核查记录可了解来源状态。",14),0,0,10);
     if(all.Count==0){
       Add(empty,Para("01    核对已安装的离线组件和模组\n02    对照作者版本、更新日期和发布说明\n03    自选附件，校验后导入一份独立方案",14,"295A49",true),0,0,23);
       var b=ActionBtn("开始查新  →",RunScan,true);b.HorizontalAlignment=HorizontalAlignment.Left;Add(empty,b,0,0,21);
+    }
     }
     list.Items.Add(new ListBoxItem{Content=empty,Focusable=false});
    }
@@ -168,13 +204,13 @@ partial class App{
    try{
      var progress=new Progress<string>(Message);
      await Task.Run(()=>next.Load(settings,lib,term,m=>((IProgress<string>)progress).Report(m),token));
-     var publicCount=next.Items.Count;
+     var publicCount=next.Items.Count(x=>!x.VideoClue);
      token.ThrowIfCancellationRequested();
-     if(settings.Ready)connected=next.Explained>0;
+     if(settings.Ready&&publicCount>0)connected=next.Explained>0;
      openWeb=settings.WebCheck&&BiliHealth.Current.Minutes==0;
      if(settings.WebCheck&&!openWeb){next.BiliNotice=BiliHealth.Current.Hint;next.Log.Add(next.BiliNotice);}
      if(next.Items.Count==0&&catalog.Items.Count>0){catalog.Log.InsertRange(0,next.Log);Message(next.BiliNotice+" 本轮未取得结果，保留上次选单。");return;}
-     catalog=next;active=null;onlineTab=0;ShowItems();Effects();
+     catalog=next;active=null;onlineTab=0;videoFilter.Clear();ShowItems();Effects();
      Message(next.Summary(settings.Ready&&next.Explained<publicCount));
      Play(true);
    }catch(Exception ex){openWeb=false;Maintenance.Log(lib,"discovery",ex);Message(token.IsCancellationRequested?"已取消检索。":"查新未完成 · "+Net.Failure(ex));}

@@ -87,7 +87,7 @@ sealed class Checkup {
    return c;
  }
  internal string Report(){
-   var sb=new StringBuilder("FieldKit 0.6.4  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
+   var sb=new StringBuilder("FieldKit 0.6.5  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
    sb.AppendLine(Summary).AppendLine(Versions).AppendLine(Source).AppendLine(AuthorHint);
    if(Layout!=null)sb.AppendLine(Layout.Summary).AppendLine(Layout.Advice);
    if(Deep!=null)sb.AppendLine("资源可读性  "+Deep.Summary);
