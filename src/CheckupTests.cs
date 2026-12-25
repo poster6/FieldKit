@@ -8,6 +8,57 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 namespace FieldKit {
 partial class App {
+ // Independent, small parser fixtures. No game assets and no deployment.
+ static void FormatCases(string root,Action<bool,string> test){
+   string Fixture(int format,string link,byte marker){
+     string path=Path.Combine(root,"resources-"+format+"-"+marker+".fbmod");
+     var png=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+     var blobs=new[]{png,png,new byte[]{marker},new byte[]{3}};
+     using(var s=File.Create(path))using(var w=new BinaryWriter(s)){
+       void Text(string value){w.Write(System.Text.Encoding.UTF8.GetBytes(value));w.Write((byte)0);}
+       void Slot(byte type,int index,string name){
+         w.Write(type);w.Write(index);Text(name);
+         if(index>=0){
+           using(var sha=System.Security.Cryptography.SHA1.Create())w.Write(sha.ComputeHash(blobs[index]));
+           w.Write(blobs[index].LongLength);w.Write((byte)0);w.Write(0);Text("");
+         }
+         w.Write(type==2?1:0);if(type==2)w.Write(77);
+       }
+       w.Write(new byte[]{70,82,79,83,84,89,0,1});w.Write(format);w.Write(0L);w.Write(4);
+       w.Write((byte)3);w.Write(new byte[]{98,102,49});w.Write(1386013);
+       Text("测试资源");Text("QA");Text("Other");Text("1.2");Text("版本无关");
+       if(format==5)Text(link);
+       w.Write(9);Slot(0,0,"Icon");Slot(0,1,"Screenshot0");
+       for(int i=1;i<=3;i++)Slot(0,-1,"Screenshot"+i);
+       Slot(1,-1,"reference");Slot(2,2,"qa/texture");
+       w.Write(0x5C4954A6);w.Write(9L);w.Write(16);w.Write(new byte[16]);
+       Slot(3,3,"00000000-0000-0000-0000-000000000001");w.Write(new byte[24]);
+       Slot(4,-1,"bundle");Text("qa/bundle");w.Write(1);
+       long data=s.Position;
+       long offset=0;
+       foreach(var blob in blobs){w.Write(offset);w.Write(blob.LongLength);offset+=blob.LongLength;}
+       foreach(var blob in blobs)w.Write(blob);
+       s.Position=12;w.Write(data);
+     }
+     return path;
+   }
+   var path=Fixture(4,"",2);var hash=Store.Sha(path);
+   var a=Mod.Read(path);var b=Mod.Read(Fixture(5,"https://example.org/",2));
+   var c=Mod.Read(Fixture(5,"",9));
+   test(a.Issue==""&&a.Format==4&&a.Digest==hash&&a.Title=="测试资源"&&a.Desc=="版本无关","v4 metadata and unmodified source");
+   test(b.Issue==""&&c.Issue==""&&b.Format==5&&c.Format==5,"v5 nonempty and empty links");
+   test(a.Assets.Count==2&&a.Assets.ContainsKey("qa/texture")&&a.Assets.All(x=>b.Assets[x.Key]==x.Value),"v4 and v5 preview, RES, Chunk, bundle and EBX reference alignment");
+   a.On=b.On=c.On=true;
+   var set=new Store(Path.Combine(root,"test-config")){Mods=new System.Collections.Generic.List<Mod>{a,b}};
+   set.Compare();test(set.Conflicts==0,"identical mixed resources do not conflict");
+   set.Mods[1]=c;set.Compare();
+   test(set.Conflicts==1&&a.Overlaps[c].Single()=="qa/texture","cross-version conflict names the changed resource");
+   byte[] bad=File.ReadAllBytes(path);
+   int index=checked((int)BitConverter.ToInt64(bad,12));Array.Copy(BitConverter.GetBytes(long.MaxValue),0,bad,index,8);
+   File.WriteAllBytes(Path.Combine(root,"invalid-offset.fbmod"),bad);
+   var parsed=Mod.Read(Path.Combine(root,"invalid-offset.fbmod"));
+   test(parsed.Issue!=""&&parsed.Digest==""&&parsed.Assets.Count==0&&Store.Sha(path)==hash,"v4 blob out of bounds rejected; input preserved");
+ }
  string diagCapture;
  bool diagPainted;
  void CaptureCheck(Window win){
@@ -29,6 +80,7 @@ partial class App {
    var db=new Store(config);db.Open();
    if(File.ReadAllText(Path.Combine(db.Game,"bf1.exe")).Trim()!="test fixture only")throw new IOException("Expected a fixture");
    Directory.CreateDirectory(root);
+   FormatCases(root,Test);
    var game=Path.Combine(root,"中文 夹具");Directory.CreateDirectory(game);
    foreach(var rel in new[]{"bf1.exe",@"Patch\layout.toc",@"Data\layout.toc",@"Patch\initfs_Win32"}){
      string path=Path.Combine(game,rel);Directory.CreateDirectory(Path.GetDirectoryName(path));File.WriteAllText(path,"test fixture only");
@@ -77,7 +129,7 @@ partial class App {
    var v4=Path.Combine(root,"test4.fbmod");
    File.WriteAllBytes(v4,new byte[]{70,82,79,83,84,89,0,1,4,0,0,0});
    var old=Mod.Read(v4);
-   Test(old.Format==4&&old.Issue.Contains("暂不支持")&&old.Digest=="","v4 blocked before parsing");
+   Test(old.Format==4&&old.Issue.Contains("不完整")&&old.Digest=="","truncated v4 rejected");
    var malformed=Mod.Read(fake);
    try{Mod.ValidateSelection(new[]{old,malformed});throw new Exception("invalid mods accepted");}
    catch(IOException ex){Test(ex.Message.Contains("test4.fbmod")&&ex.Message.Contains("dinput8.dll")&&ex.Message.Contains("原有部署保留"),"report each blocked package");}

@@ -215,8 +215,8 @@ partial class App {
        scan=null;
        var result=await Task.Run(()=>Checkup.Scan(game,dir,zip,legacy,extra,total,count,invalid,incident));
        if(closed)return;
-       int blocked=lib.Active.Count(m=>m.Issue!=""),v4=lib.Active.Count(m=>m.Format==4);
-       if(result.Last!="CRC"&&blocked>0)result.Steps.Insert(0,"已启用的模组中有 "+blocked+" 个无法部署。"+(v4>0?"其中 "+v4+" 个为暂不支持的 Frosty v4。":"")+"请在「本地模组 → 待检查」查看并取消勾选，无需删除文件。");
+       int blocked=lib.Active.Count(m=>m.Issue!=""),v4=lib.Active.Count(m=>m.Format==4&&m.Issue!="");
+       if(result.Last!="CRC"&&blocked>0)result.Steps.Insert(0,"已启用的模组中有 "+blocked+" 个无法部署。"+(v4>0?"其中 "+v4+" 个 v4 单文件包未通过结构检查。":"")+"请在「本地模组 → 待检查」查看并取消勾选，无需删除文件。");
        scan=result;Draw();
 #if FIELDKIT_TEST
        if(diagCapture!=null){Lock(false);CaptureCheck(win);}

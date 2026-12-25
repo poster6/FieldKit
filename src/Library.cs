@@ -47,16 +47,16 @@ class Mod {
      if(Encoding.ASCII.GetString(r.ReadBytes(8))!="FROSTY\0\u0001")
        throw new InvalidDataException("未识别 FROSTY 包头。请检查文件是否完整，分卷 .archive 旧格式暂不支持。");
      m.Format=r.ReadInt32();
-     if(m.Format==4)throw new InvalidDataException("当前版本暂不支持 v4。请向作者索取 BF1 的 v5 单文件包。");
-     if(m.Format!=5)
-       throw new InvalidDataException("此包头版本暂未支持，请向作者索取 BF1 的 v5 单文件包。");
+     if(m.Format!=4&&m.Format!=5)
+       throw new InvalidDataException("仅支持 BF1 Frosty v4 或 v5 单文件包。请勿修改版本字节。");
      long offset=r.ReadInt64();
      if(offset<25||offset>fs.Length||offset>256*1024*1024)throw new InvalidDataException("索引范围异常");
      int blobs=Count(r,250000);
      if(offset+16L*blobs>fs.Length)throw new InvalidDataException("数据索引不完整");
      int len=r.ReadByte();if(!Store.Same(Encoding.ASCII.GetString(r.ReadBytes(len)),"bf1"))throw new InvalidDataException("仅支持 BF1 模组");
      m.Build=r.ReadInt32();m.Title=Str(r);m.Author=Str(r);Str(r);m.Version=Str(r);m.Desc=Str(r);
-     Str(r);
+     // The Link field first appears in v5. In v4 the count immediately follows Description.
+     if(m.Format==5)Str(r);
      int total=Count(r,250000);
      // FrostyMod always accesses the icon and four screenshot slots.
      if(total<5||fs.Position>offset)throw new InvalidDataException("缺少图标或截图资源槽，请检查包头与资源表。");

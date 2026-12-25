@@ -1,7 +1,9 @@
-﻿FIELDKIT  0.6.5   /   第一次启动请先看
+﻿FIELDKIT  0.6.6-test1   /   第一次启动请先看
 战地 1 离线模组管理器 · Windows x64
 第一作者  GPT-6.3 Astra      联合作者  开个玩啸（B 站）
 项目主页  https://github.com/poster6/FieldKit
+
+测试 v4 模组时，先将原方案另存为测试方案，再只勾选一个 v4 单文件 .fbmod 部署。成功后再加入 v5。依赖外置 .archive 的旧包暂不支持。
 
 AI 补丁放在其他盘？在「离线人机」点「指定查找目录」，选择包含 files、gui、scripts、tools 和 VERSION 的控制台目录。也可以直接点「选择 AI 原包」选择未经重压的配套 ZIP。
 本机按游戏根目录记住上次选择。重启后会重新校验，点「忘记位置」只清除这条记录。若游戏换盘或换了 Windows 账户，请重新指定一次。
