@@ -13,7 +13,7 @@ using Dict=System.Collections.Generic.Dictionary<string,object>;
 namespace FieldKit {
 class Mod {
  public string File,Name,Title="",Author="",Version="",Desc="",Issue="",Category="装备";
- public int Build; public long Size; public string Digest="";
+ public int Build,Format; public long Size; public string Digest="";
  public bool On,Listed;
  public Dictionary<string,string> Assets=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
  public Dictionary<Mod,List<string>> Overlaps=new Dictionary<Mod,List<string>>();
@@ -44,18 +44,26 @@ class Mod {
     using(var fs=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read))
     using(var r=new BinaryReader(fs)){
      m.Size=fs.Length;
-     if(Encoding.ASCII.GetString(r.ReadBytes(8))!="FROSTY\0\u0001"||r.ReadInt32()!=5)
-       throw new InvalidDataException("仅支持 Frosty v5 包头");
+     if(Encoding.ASCII.GetString(r.ReadBytes(8))!="FROSTY\0\u0001")
+       throw new InvalidDataException("未识别 FROSTY 包头。请检查文件是否完整，分卷 .archive 旧格式暂不支持。");
+     m.Format=r.ReadInt32();
+     if(m.Format==4)throw new InvalidDataException("当前版本暂不支持 v4。请向作者索取 BF1 的 v5 单文件包。");
+     if(m.Format!=5)
+       throw new InvalidDataException("此包头版本暂未支持，请向作者索取 BF1 的 v5 单文件包。");
      long offset=r.ReadInt64();
      if(offset<25||offset>fs.Length||offset>256*1024*1024)throw new InvalidDataException("索引范围异常");
      int blobs=Count(r,250000);
      if(offset+16L*blobs>fs.Length)throw new InvalidDataException("数据索引不完整");
      int len=r.ReadByte();if(!Store.Same(Encoding.ASCII.GetString(r.ReadBytes(len)),"bf1"))throw new InvalidDataException("仅支持 BF1 模组");
-     m.Build=r.ReadInt32();m.Title=Str(r);m.Author=Str(r);Str(r);m.Version=Str(r);m.Desc=Str(r);Str(r);
+     m.Build=r.ReadInt32();m.Title=Str(r);m.Author=Str(r);Str(r);m.Version=Str(r);m.Desc=Str(r);
+     Str(r);
      int total=Count(r,250000);
+     // FrostyMod always accesses the icon and four screenshot slots.
+     if(total<5||fs.Position>offset)throw new InvalidDataException("缺少图标或截图资源槽，请检查包头与资源表。");
      for(int i=0;i<total;i++){
        int kind=r.ReadByte(),index=r.ReadInt32();
        if(kind>4||index < -1||index>=blobs)throw new InvalidDataException("不支持的资源索引");
+       if(i<5&&kind!=0)throw new InvalidDataException("预览资源槽与包头不匹配。");
        string name=Str(r),hash="";
        if(index!=-1){hash=BitConverter.ToString(r.ReadBytes(20));fs.Position+=13;Str(r);}
        int n=Count(r,1000000);fs.Position+=4L*n;
@@ -69,12 +77,24 @@ class Mod {
      long payload=fs.Length-offset-16L*blobs;
      for(int i=0;i<blobs;i++){
        long start=r.ReadInt64(),size=r.ReadInt64();
-       if(start<0||size<0||start>payload||size>payload-start)throw new InvalidDataException("资源数据被截断");
+       if(start<0||size<0||size>int.MaxValue||start>payload||size>payload-start)throw new InvalidDataException("资源数据截断或大小超出读取范围。");
      }
      fs.Position=0;m.Digest=Store.Fingerprint(fs);
     }
-   }catch(Exception e){m.Issue="未解析 · "+e.Message;m.Assets.Clear();}
+   }catch(Exception e){
+     string reason=e is EndOfStreamException?"文件不完整或元数据被截断。":e.Message;
+     m.Issue="未解析 · "+(m.Format>0?"Frosty v"+m.Format+" · ":"")+reason;
+     m.Assets.Clear();
+   }
    return m;
+ }
+ internal static void ValidateSelection(IEnumerable<Mod> selected,string operation="部署"){
+   var invalid=selected.Where(x=>x.Issue!=""||x.Digest=="").ToList();
+   if(invalid.Count==0)return;
+   var lines=invalid.Take(6).Select(x=>x.File+"  ·  "+(x.Issue!=""?x.Issue:"缺少文件校验结果，请刷新。"));
+   throw new IOException("有 "+invalid.Count+" 个模组未通过检查，本次未"+operation+"。原有部署保留。\n"+
+     string.Join("\n",lines)+(invalid.Count>6?"\n其余请在「待检查」中查看。":"")+
+     "\n可先取消勾选这些包后重试，无需删除文件或修改包头。");
  }
 }
 class Store {
@@ -245,6 +265,7 @@ class Store {
    var locks=new List<FileStream>();
    try{
      Guard();
+     Mod.ValidateSelection(Active,"保存");
      foreach(var m in Active){
        string path=Path.Combine(Dir,m.File);Regular(path);
        if(m.Issue!=""||m.Digest==""||!File.Exists(path))throw new IOException("模组缺失或不可读取，请刷新后再保存。");
@@ -257,7 +278,8 @@ class Store {
  string Commit(string name){
    Guard();
    if(!ValidName(name)||Packs.Keys.Any(k=>k!=Current&&Same(k,name))||(name!=Current&&Same(Current,name)))throw new IOException("方案名称无效或已存在。");
-   if(Active.Any(x=>x.Issue!=""||!File.Exists(Path.Combine(Dir,x.File))))throw new IOException("请先取消勾选缺失或无法读取的包。");
+   Mod.ValidateSelection(Active,"保存");
+   if(Active.Any(x=>!File.Exists(Path.Combine(Dir,x.File))))throw new IOException("有模组已移动或被删除，请刷新后重新核对。");
    var doc=Js().Deserialize<Dict>(File.ReadAllText(Config));
    var packs=(Dict)GetGame(doc)["Packs"];
    packs[name]=Spec();
@@ -282,7 +304,7 @@ class Store {
    if(!ValidFile(n)||!Same(Path.GetExtension(n),".fbmod"))throw new IOException("只接受 .fbmod 文件。");
    if(File.Exists(target))throw new IOException("已存在同名包，已跳过。");
    var mod=Mod.Read(src);
-   if(mod.Issue!="")throw new IOException(mod.Issue);
+   if(mod.Issue!="")throw new IOException(mod.File+"\n"+mod.Issue);
    string hash=mod.Digest;
    foreach(var m in Mods.Where(x=>x.Size==mod.Size))if(Sha(Path.Combine(Dir,m.File))==hash)throw new IOException("相同内容已存在于 "+m.File);
    string tmp=Path.Combine(Dir,".fieldkit-"+Guid.NewGuid().ToString("N")+".tmp");

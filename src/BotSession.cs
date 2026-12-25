@@ -15,14 +15,19 @@ sealed class BotPlan {
  public bool Available=>Source!=null||Kit.Url!=null;
  public bool CanStart=>Installed&&Available&&Issue==null;
  public string RootIssue,SoloIssue,SourceHint;
+ internal Probe SoloDll;
+ internal string SoloState;
+ internal bool Limited,Rejected,Other;
+ internal string SourceStatus=>Source!=null?(Isolate?"控制台待分离复核":Directory.Exists(Source)?"控制台已核验":"原包已核验"):
+   (Rejected?"候选未通过校验":Other?"仅发现其他组合":Available?"可按需下载":"未找到配套原包或控制台")+(Limited?"（查找不完整）":"");
  static string CheckFile(string path,string expected=null,long min=1)=>Probe.Read(path,expected,min).Problem;
  static string Issues(string prefix,params string[] checks){
    var list=checks.Where(s=>s!=null).ToArray();
    return list.Length==0?null:prefix+string.Join("，",list)+"。";
  }
- internal static string CheckSolo(string solo,BotKit kit){
+ internal static string CheckSolo(string solo,BotKit kit,Probe dll=null){
    return Issues("BF1BOT_Alpha_Solo 内",CheckFile(Path.Combine(solo,"bf1bot.dll"),kit.Bot),
-     CheckFile(Path.Combine(solo,"dinput8.dll"),kit.Ai),CheckFile(Path.Combine(solo,"config.txt")),
+     (dll??Probe.Read(Path.Combine(solo,"dinput8.dll"),kit.Ai)).Problem,CheckFile(Path.Combine(solo,"config.txt")),
      CheckFile(Path.Combine(solo,"navigation.bf1pack"),null,1024*1024));
  }
  public static BotPlan Inspect(string game,string home,string selected=null,bool classic=false,string extra=null){
@@ -59,6 +64,7 @@ sealed class BotPlan {
    plan.Kit=hint??pick??(classic?BotKit.Alpha4:BotKit.Alpha51);
    var scan=Locations.Find(plan.Kit,game,home,selected,extra,found==null&&plan.Kit==BotKit.Alpha51);
    plan.Source=scan.Source;plan.Original=scan.Original;plan.Isolate=scan.Isolate;
+   plan.Limited=scan.Limited;plan.Other=scan.Other;plan.Rejected=scan.Rejected;
    plan.SourceHint=(scan.Rejected?(scan.Reason??"发现不符合已核验版本的候选文件。"):"")+(scan.Other?"发现了另一版本的 AI 包。":"")+(scan.Limited?"部分位置未查完，可指定更小的文件夹。":"");
    plan.Installed=found!=null;
    if(found==null){
@@ -66,7 +72,11 @@ sealed class BotPlan {
      else if(plan.RootIssue==null&&(hasSolo||File.Exists(Path.Combine(game,"navigation.bf1pack"))))
        plan.RootIssue="检测到既有组件，但游戏根目录缺少 MSK 的 dinput8.dll。请确认游戏位置。";
    }else plan.RootIssue=Issues("游戏根目录内",CheckFile(Path.Combine(game,"navigation.bf1pack"),null,1024*1024),CheckFile(Path.Combine(game,"config.txt")));
-   if(hasSolo)plan.SoloIssue=CheckSolo(solo,plan.Kit);
+   plan.SoloState=state;
+   if(hasSolo){
+     plan.SoloDll=Probe.Read(Path.Combine(solo,"dinput8.dll"),plan.Kit.Ai);
+     plan.SoloIssue=CheckSolo(solo,plan.Kit,plan.SoloDll);
+   }
    else if(state!="MISSING")plan.SoloIssue="BF1BOT_Alpha_Solo "+(state=="FILE"?"是同名文件":Probe.Reason(state))+"。";
    plan.Issue=plan.RootIssue??plan.SoloIssue;
    plan.Ready=hasSolo&&plan.Installed&&plan.Issue==null;

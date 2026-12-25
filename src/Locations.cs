@@ -59,6 +59,19 @@ static class Locations {
    }
    return roots.Distinct(StringComparer.OrdinalIgnoreCase).FirstOrDefault(ValidGame);
  }
+ internal static string ControllerRoot(string path){
+   var root=Local(path);
+   if(root==null)return null;
+   try{
+     var selected=new DirectoryInfo(root);
+     if(Regex.IsMatch(selected.Name,@"^(files|gui|scripts|tools)$",RegexOptions.IgnoreCase)&&selected.Parent!=null){
+       string parent=Local(selected.Parent.FullName);
+       if(parent!=null&&Probe.DirectoryState(Path.Combine(parent,"gui"))=="OK"&&
+         File.Exists(Path.Combine(parent,"VERSION"))&&File.Exists(Path.Combine(parent,"gui","server.py")))return parent;
+     }
+   }catch(Exception e)when(Skip(e)){}
+   return root;
+ }
  internal sealed class Scan {
    public string Source,Original;
    public bool Other,Rejected,Limited,Isolate;
@@ -76,7 +89,13 @@ static class Locations {
      if(needOriginal&&Original==null&&f.Length>0&&Regex.IsMatch(f.Name,@"^BF1BOT_5161504_Alpha_v0\.5\.1\s*(?:\(\d+\))?\.zip$",RegexOptions.IgnoreCase))Original=file;
      if(Source!=null)return;
      bool named=f.Name.StartsWith(kit.Folder,StringComparison.OrdinalIgnoreCase);
-     if(!BotKit.All.Any(k=>f.Length==k.Bytes)){if(named)Rejected=true;return;}
+     if(!BotKit.All.Any(k=>f.Length==k.Bytes)){
+       if(named)Rejected=true;
+       else if(VersionWatch.Label(file)?.StartsWith("AI ")==true){
+         Rejected=true;Reason=Reason??VersionWatch.Unverified(file);
+       }
+       return;
+     }
      if(hashes>=24){Limited=true;return;}
      hashes++;
      try{
@@ -117,6 +136,12 @@ static class Locations {
        }
      }catch(Exception e)when(Skip(e)){Limited=true;}
    }
+   internal void Chosen(string path){
+     var root=ControllerRoot(path);
+     if(root==null){Limited=true;return;}
+     Search(root,5);
+     if(Path.GetFileName(root).StartsWith("BF1BOT-AI-Patch",StringComparison.OrdinalIgnoreCase))Siblings(root);
+   }
    internal void Search(string path,int depth,bool narrow=false){
      if(Done)return;
      var root=Local(path);
@@ -155,10 +180,7 @@ static class Locations {
      s.Source=selected;
    }
    var app=AppDomain.CurrentDomain.BaseDirectory;
-   if(extra!=null){
-     s.Search(extra,5);
-     if(Path.GetFileName(extra).StartsWith("BF1BOT-AI-Patch",StringComparison.OrdinalIgnoreCase))s.Siblings(extra);
-   }
+   if(extra!=null)s.Chosen(extra);
    foreach(var d in new[]{home,game,app})s.Search(Path.Combine(d,k.Folder),0);
    var mod=Path.Combine(game,"MOD");
    s.Search(Path.Combine(mod,"bf1_retail_bot"),0);

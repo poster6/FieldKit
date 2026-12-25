@@ -54,6 +54,44 @@ partial class App {
    try{BotKit.Identify(candidate);throw new Exception("Unknown version accepted");}
    catch(IOException ex){Test(ex.Message.Contains("0.8.2")&&ex.Message.Contains("尚未适配"),"unverified author version never launched");}
    Test(VersionWatch.Local(game,null,null).Contains("0.8.2"),"newer archive is a hint");
+   var unknown=Path.Combine(root,"BF1BOT-AI-Patch-v0.9.9-win-x64-development");
+   Directory.CreateDirectory(unknown);
+   Test(VersionWatch.Local(game,unknown,null).Contains("0.9.9"),"selected folder name is a clue");
+   var fake=Path.Combine(solo,"dinput8.dll");
+   File.WriteAllBytes(fake,new byte[]{1,2,3});
+   string sample=Path.Combine(root,Path.GetFileName(candidate));
+   void ZipDll(string zip,int copies){
+     using(var z=new ZipArchive(File.Create(zip),ZipArchiveMode.Create))
+       for(int i=0;i<copies;i++)using(var entry=z.CreateEntry("folder/files/dinput8.dll").Open())entry.Write(new byte[]{1,2,3},0,3);
+   }
+   ZipDll(sample,1);
+   var matched=PatchEvidence.CompareZip(sample,Store.Sha(fake));
+   Test(matched.Contains("未核验原包")&&matched.Contains("0.8.2")&&matched.Contains("与单人 DLL 一致")&&!matched.Contains(root),"same DLL not trusted, compare redacted");
+   Test(PatchEvidence.CompareZip(sample,Store.Sha(dll)).Contains("与单人 DLL 不同"),"different DLL");
+   Test(PatchEvidence.CompareZip(sample,null).Contains("无法对照"),"missing installed DLL");
+   foreach(var n in new[]{0,2}){
+     ZipDll(sample,n);
+     try{PatchEvidence.CompareZip(sample,null);throw new Exception("invalid layout accepted");}
+     catch(IOException ex){Test(ex.Message.Contains("唯一"),"reject ZIP with "+n+" DLLs");}
+   }
+   var v4=Path.Combine(root,"test4.fbmod");
+   File.WriteAllBytes(v4,new byte[]{70,82,79,83,84,89,0,1,4,0,0,0});
+   var old=Mod.Read(v4);
+   Test(old.Format==4&&old.Issue.Contains("暂不支持")&&old.Digest=="","v4 blocked before parsing");
+   var malformed=Mod.Read(fake);
+   try{Mod.ValidateSelection(new[]{old,malformed});throw new Exception("invalid mods accepted");}
+   catch(IOException ex){Test(ex.Message.Contains("test4.fbmod")&&ex.Message.Contains("dinput8.dll")&&ex.Message.Contains("原有部署保留"),"report each blocked package");}
+   Test(File.ReadAllBytes(v4).Length==12&&File.ReadAllBytes(v4)[8]==4,"original preserved");
+   var mixed=new Store(config);mixed.Open();mixed.Game=game;
+   Test(mixed.Active.Any(x=>x.Format==5&&x.Digest!=""),"v5 fixture parsed");
+   old.On=true;mixed.Mods.Add(old);
+   string target=DeployPack.Target(mixed);Directory.CreateDirectory(target);
+   var sentinel=Path.Combine(target,"previous.txt");File.WriteAllText(sentinel,"old deployment");
+   var pre=Store.Sha(v4);
+   try{DeployPack.Run(mixed,s=>{throw new Exception("should not start builder");});throw new Exception("mixed selection accepted");}
+   catch(IOException ex){Test(ex.Message.Contains("test4.fbmod"),"mixed selection blocked in deployment preflight");}
+   Test(Store.Sha(v4)==pre&&Store.Sha(config)==mixed.Stamp&&File.ReadAllText(sentinel)=="old deployment"&&
+     Directory.GetDirectories(Path.GetDirectoryName(target)).Length==1,"old deployment, profile and mod preserved without staging");
    Test(VersionWatch.Line("AI",new[]{new Entry{Tag="0.8.2"}},"0.8.1",true).Contains("暂未适配"),"possible newer release");
    Test(VersionWatch.Line("AI",new[]{new Entry{Tag="0.7.9"}},"0.8.1",true).Contains("不建议降级"),"no downgrade");
    Test(VersionWatch.Line("MSK",new Entry[0],"0.5.1",false).Contains("暂无"),"unknown is not latest");
@@ -103,6 +141,8 @@ partial class App {
    try{GameFiles.ReadResources(game,new System.Threading.CancellationToken(true),s=>{});}catch(OperationCanceledException){canceled=true;}
    Test(canceled,"large read cancellation");
    var one=Checkup.Scan(game,db.Dir,null,false,null,0,0,0,null);
+   Test(one.Versions.Contains("版本未识别")&&one.Expected.Contains("待确认")&&one.Steps.First().Contains("比对 AI 原包"),"separate actual and expected AI");
+   one.CompareResult=matched;
    string report=one.Report();
    Test(!report.Contains(root)&&!report.Contains("private-api-value")&&!report.Contains(db.Dir)&&!report.Contains("玩家改名")&&!report.Contains("Solo_old")&&!report.Contains("before_alpha_0123"),"no paths / personal data in diagnosis");
    Test(report.Contains("0.8.2")&&report.Contains("bf1bot.dll")&&report.Contains("VERSION"),"actionable report");

@@ -21,7 +21,7 @@ using static System.Windows.VerticalAlignment;
 [assembly:AssemblyDescription("第一作者 GPT-6.3 Astra ｜ 联合作者 开个玩啸 ｜ 战地 1 离线模组管理器")]
 [assembly:AssemblyCopyright("第一作者 GPT-6.3 Astra · 联合作者 开个玩啸")]
 [assembly:AssemblyVersion("0.6.5.0")]
-[assembly:AssemblyFileVersion("0.6.5.0")]
+[assembly:AssemblyFileVersion("0.6.5.2")]
 namespace FieldKit {
 partial class App {
  Store lib;
@@ -271,6 +271,7 @@ partial class App {
    };
    line(m.Name,15,"1E5043",true,3);
    line(m.File,12,"65796E",false,4);
+   if(m.Format==4||m.Format==5)line("包头格式   Frosty v"+m.Format,12,"465F55",false,4);
    if(m.Issue!="")line(m.Issue,13,"BA4D20",false,10);
    line("文件大小   "+m.DisplaySize+"    ·    资源 "+m.Assets.Count+" 项",12,"465F55",false,10);
    line("数据版本   "+(m.Build==0?"未知":m.Build.ToString()),12,"465F55",false,2);

@@ -24,8 +24,7 @@ partial class App {
     }
     var fresh=sources.Select(Mod.Read).ToArray();
     var enabled=fresh.Length>0?fresh:lib.Active.ToArray();
-    var bad=enabled.FirstOrDefault(x=>x.Issue!="");
-    if(bad!=null)throw new IOException(bad.File+"\n"+bad.Issue);
+    Mod.ValidateSelection(enabled);
     if(enabled.GroupBy(m=>m.File,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))throw new IOException("选中了多个同名包。");
     var plan=new Store{Mods=enabled.ToList()};
     if(fresh.Length>0){foreach(var m in fresh)m.On=true;plan.Compare();}else lib.Compare();

@@ -56,7 +56,9 @@ internal sealed class Station {
    }
    if(ai&&component&&Regex.IsMatch(subject,@"(?i)bf1bot[-_ ]*ai[-_ ]*\d")&&!Regex.IsMatch(subject,@"(?i)msk|离线人机"))component=false;
    string page=clip?"https://www.bilibili.com/video/"+r.id+"/":feed?Author(msk?owner:ai?AI:source.Substring(3)):"https://t.bilibili.com/"+r.id;
-   return new Entry{Origin="B 站",Repo=component?(msk?"MSK":"AI 动态"):video?"B 站视频":source+" · 线索",Kind=component?"核心":"模组",
+   string uid=video?r.uid:msk?owner:ai?AI:source.StartsWith("UP ")?source.Substring(3):"";
+   return new Entry{Origin="B 站",UpId=UpShelf.Valid(uid)?uid:"",UpName=video?Plain(r.up,44):msk?"MSK":ai?"AI Patch":"",
+     Repo=component?(msk?"MSK":"AI 动态"):video?"B 站视频":source+" · 线索",Kind=component?"核心":"模组",
      Title=video?title:source+"   /   "+Plain(title==""?body:title,62),Body=video?title:Plain(raw,1200),Intro=video?"UP 主   "+Plain(r.up,44)+(component?"   ·   已核对作者 UID":"   ·   视频线索"):Plain(Regex.Replace(body,@"(?i)https?://\S+","[链接]"),155),
      Tag=tag,Date=Plain(r.date,24).TrimStart('·',' '),Page=page,
      Notes="",Verdict="待核实"};
@@ -208,6 +210,11 @@ internal sealed class Station {
          AddRows(items,"video","投稿页 · 战地 1");
        }else AddRows(items,kind);
        return;
+     }
+     if(op.StartsWith("up/")&&UpShelf.Valid(op.Substring(3))){
+       if(BiliHealth.Current.Minutes>0)throw new IOException(BiliHealth.Current.Hint);
+       string uid=op.Substring(3),kind=uid==owner?"MSK":uid==AI?"AI 动态":"UP "+uid;
+       AddRows(await Visit(Author(uid),kind,run),kind);return;
      }
      if(op=="msk"||op=="ai"){bool ai=op=="ai";var kind=ai?"AI 动态":"MSK";
        AddRows(await Visit(Author(AuthorId(ai)),kind,run),kind);return;

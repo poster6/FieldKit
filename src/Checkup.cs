@@ -9,8 +9,9 @@ sealed class Checkup {
  internal readonly List<Probe> Rows=new List<Probe>();
  internal readonly List<string> Steps=new List<string>();
  internal string Summary,Versions,AuthorHint,Source,Last,MSK,AI;
+ internal string Expected,CompareResult,InstalledHash;
  internal BuildTools.Source Frost;
- internal bool HasSolo;
+ internal bool HasSolo,CanLocate;
  internal GameFiles Layout;
  internal GameFiles.Result Deep;
  internal string ScanTime=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
@@ -58,7 +59,8 @@ sealed class Checkup {
        var plan=BotPlan.Inspect(game,BotKit.Home,selected,classic,extra);
        if(plan.Saved.Notice!=null)c.Steps.Add(plan.Saved.Notice);
        if(plan.Source==null&&!string.IsNullOrEmpty(plan.SourceHint))c.Steps.Add(plan.SourceHint);
-       c.Source=plan.Source==null?plan.Kit.Display+"  ·  "+(plan.Available?"可按需下载":"未找到配套原包或控制台")+(plan.SourceHint.Contains("未查完")?"（查找不完整）":""):plan.Kit.Display+"  ·  "+(File.Exists(plan.Source)?"原包已核验":"控制台目录已核验");
+       c.Source="配套原包查找  ·  "+plan.SourceStatus;
+       c.CanLocate=plan.Source==null;
      }catch(Exception e)when(Locations.Skip(e)){c.Source="当前选择无法核验，请回到离线人机页重新选择配套原包。";}
      c.AuthorHint=VersionWatch.Local(game,extra??BotLocation.Load(BotKit.Home,game).Folder,ai?.Hash);
      try{c.Frost=BuildTools.FindFrosty(game,mods);}
@@ -66,29 +68,37 @@ sealed class Checkup {
        crc=Probe.ErrorCode(e)=="CRC";c.Frost=new BuildTools.Source{Warning=Probe.Reason(Probe.ErrorCode(e))+"。"};
      }
    }
-   c.Versions="本机    MSK "+(c.MSK??"待确认")+"    /    单人 AI "+(c.AI??"待确认");
+   c.InstalledHash=ai?.Hash;
+   c.Versions="当前识别    MSK "+(c.MSK??"待确认")+"    /    单人 AI "+PatchEvidence.Installed(ai,dir);
+   c.Expected="支持组合    "+PatchEvidence.Expected(kit);
    c.Source=c.Source??"已跳过控制台扫描";
    c.Summary="本地模组 "+total+"    /    已启用 "+active+"    /    待检查 "+invalid;
    var issues=c.Rows.Where(x=>!x.Good).Select(x=>x.Code).Distinct().ToList();
    if(crc){c.Layout=null;c.Last="CRC";c.Steps.Add(Probe.Advice("CRC"));}
    if(!crc&&last!=null&&last!="IO"&&!issues.Contains(last))c.Steps.Add("上次操作提示  "+Incidents.Tip(last));
    if(!crc&&baseBad)c.Steps.Add("先点「重新定位」选择实际游戏根目录的 bf1.exe。文件确实缺失时使用 Steam 验证或 EA app 修复。");
-   if(!crc)foreach(var code in issues.Where(x=>x!="MISSING"&&x!="SHORT"))c.Steps.Add(Probe.Advice(code));
+   if(!crc&&!baseBad&&ai?.Code=="VERSION"&&ai.Hash!=null)
+     c.Steps.Insert(0,"单人 dinput8.dll "+(c.AI==null?"版本未识别":"与根目录 MSK 不匹配")+"。点「比对 AI 原包」选择当时下载的 ZIP，再复制摘要反馈。请保留现有文件，勿手动替换或降级。");
+   if(!crc)foreach(var code in issues.Where(x=>x!="MISSING"&&x!="SHORT")){
+     if(code=="VERSION"&&!baseBad&&ai?.Code=="VERSION"&&ai.Hash!=null&&!c.Rows.Any(t=>t!=ai&&t.Code==code))continue;
+     c.Steps.Add(Probe.Advice(code));
+   }
    if(!crc&&!baseBad&&issues.All(x=>x=="MISSING"||x=="SHORT")){
      if(fresh)c.Steps.Add("尚未识别 MSK。只管理模组可跳过。需要人机时先从作者获取配套原包，按「离线人机」引导导入。");
      else if(issues.Count>0)c.Steps.Add("退出游戏和控制台，先备份。核实来源、版本和安全状态后再用配套作者安装包重新部署。若失败请保留原文件和首次报错。");
      else if(!c.HasSolo)c.Steps.Add("尚未创建单人目录。在「离线人机」选择配套原包，确认后部署。");
    }
    if(c.Layout!=null&&(c.Layout.Different||c.Layout.Tools>1))c.Steps.Add(c.Layout.Advice);
-   if(!crc&&c.Source.Contains("未找到配套")&&!fresh)c.Steps.Add("没有核验到控制台。点「离线人机 → 指定查找目录」定位作者解压目录，也可以手选原始 ZIP。");
+   if(!crc&&c.CanLocate&&!fresh)c.Steps.Add("点「指定查找目录」定位作者解压目录，也可在「离线人机」手选配套 ZIP。选择位置不会替换单人 DLL。");
    if(!crc&&last!="FROSTY"&&active>0&&c.Frost!=null&&c.Frost.Path==null)c.Steps.Add("构建模组时需要寒霜组件。可在下方选择 ZIP 或原管理器，或确认部署时下载。");
    if(!crc&&total==0)c.Steps.Add("以前用过寒霜？点「重新定位 → 沿用寒霜方案」，选择原配置或 mods.json，再指定原来的 .fbmod 文件夹。");
    if(!crc&&invalid>0)c.Steps.Add("本地模组页切到「待检查」，核对丢失或无法读取的模组。");
    return c;
  }
  internal string Report(){
-   var sb=new StringBuilder("FieldKit 0.6.5  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
-   sb.AppendLine(Summary).AppendLine(Versions).AppendLine(Source).AppendLine(AuthorHint);
+   var sb=new StringBuilder("FieldKit 0.6.5-test2  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
+   sb.AppendLine(Summary).AppendLine(Versions).AppendLine(Expected).AppendLine(Source).AppendLine(AuthorHint);
+   if(CompareResult!=null)sb.AppendLine("原包比对  "+CompareResult);
    if(Layout!=null)sb.AppendLine(Layout.Summary).AppendLine(Layout.Advice);
    if(Deep!=null)sb.AppendLine("资源可读性  "+Deep.Summary);
    if(Last!=null)sb.AppendLine("上次操作  "+Last);

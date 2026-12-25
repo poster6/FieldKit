@@ -21,11 +21,11 @@ static class VersionWatch {
  }
  internal static string Local(string game,string extra,string aiHash){
    var labels=new HashSet<string>();int trees=0;
-   foreach(string dir in new[]{extra,game,Path.Combine(game,"MOD"),BotKit.Home,AppDomain.CurrentDomain.BaseDirectory,Locations.Downloads(),Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)}){
+   foreach(string dir in new[]{Locations.ControllerRoot(extra),game,Path.Combine(game,"MOD"),BotKit.Home,AppDomain.CurrentDomain.BaseDirectory,Locations.Downloads(),Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)}){
      if(string.IsNullOrEmpty(dir))continue;
      try{
        LibraryHub.LocalOnly(dir);if(Probe.DirectoryState(dir)!="OK")continue;
-       foreach(string f in Directory.EnumerateFileSystemEntries(dir,"BF1BOT*").Take(80)){
+       foreach(string f in new[]{dir}.Concat(Directory.EnumerateFileSystemEntries(dir,"BF1BOT*").Take(80))){
          string label=Label(f);if(label==null)continue;
          bool folder=Directory.Exists(f);
          if(!folder&&!Store.Same(Path.GetExtension(f),".zip"))continue;

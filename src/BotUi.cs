@@ -91,10 +91,12 @@ partial class App {
    BotRow(left,"02","MSK Alpha "+plan.Kit.Msk,plan.RootIssue??(plan.Installed?"检测到匹配的组件和导航资源。":
      plan.Original!=null?"发现 0.5.1 ZIP，可在下方复制路径。请先核对来源和安全提示。":"基础人机组件需从作者获取。安装完成前不会提交启动请求。"),
      plan.RootIssue!=null?"需检查":plan.Installed?"已识别":"待导入",plan.Installed&&plan.RootIssue==null);
-   BotRow(left,"03",plan.Kit.Display,plan.Source==null?plan.SourceHint+(plan.Available?"可从作者 GitHub 下载约 13 MB，校验后解压到本机。":"请选择作者发布的 0.8.1 开发版 ZIP，公开版 0.7.9 适配另一组合。"):
+   BotRow(left,"03","配套原包  /  "+plan.Kit.Display,plan.Source==null?plan.SourceHint+(plan.Available?"可从作者 GitHub 下载约 13 MB，校验后解压到本机。":"请选择作者发布的 0.8.1 开发版 ZIP，公开版 0.7.9 适配另一组合。"):
     (plan.Isolate?"原文件校验一致，将在确认后单独复制并复核，排除日志和缓存":Directory.Exists(plan.Source)?"已核对控制台目录":"已核对原始 ZIP")+"\n"+plan.Source,
-    plan.Source==null?(plan.Available?"可下载":"待核验"):"校验一致",plan.Source!=null);
-   BotRow(left,"04","单人环境",plan.SoloIssue??(plan.Ready?"启动将使用控制台中已保存的对局参数。":plan.Installed?"使用作者控制台部署单人环境，完成后再检查。":"导入 MSK 后返回这里，重新检测即可继续。"),plan.SoloIssue!=null?"需检查":plan.Ready?"已识别":plan.CanStart?"可部署":"待准备",plan.Ready);
+    plan.Source==null?(plan.Limited?"未查完":plan.Available?"可下载":"待核验"):plan.Isolate?"待复核":"校验一致",plan.Source!=null&&!plan.Isolate);
+   BotRow(left,"04","单人环境","当前 AI  ·  "+PatchEvidence.Installed(plan.SoloDll,plan.SoloState)+"\n"+
+     (plan.SoloIssue??(plan.Ready?"启动将使用控制台中已保存的对局参数。":plan.Installed?"使用作者控制台部署单人环境，完成后再检查。":"导入 MSK 后返回这里，重新检测即可继续。")),plan.SoloIssue!=null?"需检查":plan.Ready?"已识别":plan.CanStart?"可部署":"待准备",plan.Ready);
+   if(plan.SoloDll?.Code=="VERSION")Add(left,Para("点「一键诊断 → 比对 AI 原包」核对来源。选择原包不会替换已装 DLL，请勿手动覆盖或降级。",13,"904310"),0,0,7);
    if(plan.Saved.Any||botZip!=null||searchFolder!=null){
      var clear=ActionBtn("忘记位置",ForgetBot);
      clear.Margin=new Thickness(8,0,0,0);scanActions.Children.Add(clear);
@@ -176,7 +178,7 @@ partial class App {
     if(!panel&&mods){
      lib.Compare();
      if(!lib.Active.Any())throw new IOException("请重新选择模组。");
-     if(lib.Active.Any(x=>x.Issue!=""))throw new IOException("勾选中有无法读取的包，请在本地模组页核对。");
+     Mod.ValidateSelection(lib.Active);
     }
     bool build=!panel&&mods&&!DeployPack.Matches(lib);
     var text=plan.Kit.Display+"   ·   MSK "+plan.Kit.Msk+"\n"+lib.Game+"\n\n"+

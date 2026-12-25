@@ -85,6 +85,13 @@ static class BotTests {
     var sibling=BotKit.Alpha51.Prepare(alpha51,siblings,CancellationToken.None).GetAwaiter().GetResult();
     var hunt=new Locations.Scan(BotKit.Alpha51,false);hunt.Siblings(fk);
     Expect(hunt.Source==sibling,"portable sibling layout");
+    foreach(string part in new[]{"files","gui","scripts","tools"}){
+      var sub=new Locations.Scan(BotKit.Alpha51,false);sub.Chosen(Path.Combine(sibling,part));
+      Expect(sub.Source==sibling,"resolve controller from "+part);
+    }
+    var compared=PatchEvidence.CompareZip(alpha51,BotKit.Alpha51.Ai);
+    Expect(compared.Contains("整包校验一致")&&compared.Contains("与单人 DLL 一致"),"real AI 0.8.1 comparison");
+    Expect(PatchEvidence.CompareZip(alpha4,BotKit.Alpha4.Ai).Contains("与单人 DLL 一致"),"real AI 0.7.9 comparison");
     var log=Path.Combine(sibling,"gui","output.log");File.WriteAllText(log,"runtime");
     hunt=new Locations.Scan(BotKit.Alpha51,false);hunt.Siblings(fk);
     Expect(hunt.Source==sibling&&hunt.Isolate,"sidecar requires clean copy");

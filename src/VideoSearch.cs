@@ -41,6 +41,9 @@ internal sealed class VideoQuery {
    int i=list.FindIndex(x=>Station.Duplicate(x,entry));
    if(i<0){list.Add(entry);return true;}
    if(entry.Kind=="核心"&&list[i].Kind!="核心")list[i]=entry;
+   else if(list[i].UpId==""&&entry.UpId!=""&&list[i].Kind!="核心"){
+     list[i].UpId=entry.UpId;list[i].UpName=entry.UpName;
+   }
    return false;
  }
 }

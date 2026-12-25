@@ -127,7 +127,8 @@ class InstallJob : IDisposable {
    string mod=e.Zip?ExtractPure(path):path;
    if(mod==null)return "仅下载 · 混合或多选压缩包，请单独核实";
    var parsed=Mod.Read(mod);
-   if(parsed.Issue!=""||parsed.Assets.Count==0)throw new IOException("模组损坏或资源未识别。");
+   if(parsed.Issue!="")throw new IOException(parsed.File+"\n"+parsed.Issue);
+   if(parsed.Assets.Count==0)throw new IOException(parsed.File+" · 模组资源未识别。");
    var same=Db.Mods.FirstOrDefault(x=>Store.Same(x.File,parsed.File));
    if(same!=null){
     if(same.Issue!=""||Entry.Ver(parsed.Version)==null||Entry.Ver(same.Version)==null||Entry.Ver(parsed.Version)<=Entry.Ver(same.Version))

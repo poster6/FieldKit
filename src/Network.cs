@@ -57,6 +57,7 @@ class Options {
  }
 }
 class Entry {
+ internal string UpId="",UpName="";
  public string Repo="",Tag="",Title="",Intro="",Body="",Date="",Page="",Asset="",Url="",Hash="",Local="",Notes="",Evidence="",Action="",Kind="",Verdict="待核实",Origin="";
  public long Bytes;
  public string Cached="";

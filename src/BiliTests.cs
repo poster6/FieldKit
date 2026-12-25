@@ -37,6 +37,14 @@ internal static class BiliTests {
    VideoQuery.Merge(videos,Station.Parse(dup,"video"));
    dup.uid=Station.AuthorId(false);
    Expect(!VideoQuery.Merge(videos,Station.Parse(dup,"video"))&&videos.Last().Repo=="MSK","duplicate keeps verified attribution");
+   Expect(videos.Last().UpId==Station.AuthorId(false),"verified video UID retained");
+   var post=Station.Parse(new Station.Row{id="feed",body="战地1 离线人机 MSK v1.2.3"},"UP 77777");
+   Expect(post.UpId=="77777"&&post.Kind!="核心"&&!post.CanGet,"favorite author cannot claim core authority");
+   var home=Path.Combine(Path.GetTempPath(),"FieldKit-shelf-"+Guid.NewGuid().ToString("N"));
+   Expect(!UpShelf.Valid("01")&&!UpShelf.Valid("10\n")&&!UpShelf.Valid("1/abc")&&!UpShelf.Valid("１２"),"reject invalid author IDs");
+   Expect(UpShelf.Edit(home,"77777","UP\t主\n名字",true)&&!UpShelf.Edit(home,"77777","other",true),"unique UID");
+   Expect(UpShelf.Edit(home,"123","",true)&&UpShelf.Read(home)["77777"]=="UP 主 名字","persist sanitized name and manual UID");
+   Expect(UpShelf.Edit(home,"77777","",false)&&UpShelf.Read(home).Single().Key=="123","remove only selected author");
    var responsePost=new Dict{{"code",0},{"data",new Dict{{"items",new[]{new Dict{
      {"id_str","1234567890123456"},{"modules",new Dict{
        {"module_author",new Dict{{"mid",Station.AuthorId(false)}}},

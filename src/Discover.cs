@@ -30,7 +30,7 @@ partial class App{
  static string Capacity(long n)=>n<1048576?(n/1024d).ToString("0.#")+" KB":n>1073741824?(n/1073741824d).ToString("0.00")+" GB":(n/1048576d).ToString("0.#")+" MB";
  void MakeOnline(){
    var root=GridOf("*","72,*,68");pages[1].Children.Add(root);
-   var header=GridOf("*,188,10,A,A,A");header.Margin=new Thickness(26,0,26,0);Add(root,header);
+   var header=GridOf("*,188,10,A,A,A,A");header.Margin=new Thickness(26,0,26,0);Add(root,header);
    var stack=new StackPanel{VerticalAlignment=Center};Add(header,stack);
    Add(stack,Label("在线发现",20,"1C4339",true));Add(stack,Label(Catalog.Key(lib),12,"61776B"),0,0,3);
    keyword=Input("");keyword.MaxLength=44;keyword.ToolTip="关键词会用于 GitHub 和 B 站检索。留空查找战地 1 模组，或输入武器、载具、作者等。";
@@ -40,7 +40,8 @@ partial class App{
    keyword.TextChanged+=(s,e)=>hint.Visibility=keyword.Text==""?Visibility.Visible:Visibility.Collapsed;
    find=ActionBtn("搜索并检查更新",RunScan,true);Add(header,find,0,4);
    webButton=ActionBtn("B 站查新",()=>Browse("expand"));webButton.ToolTip="从官网扩展搜索视频，留空查找战地 1 模组，也可以只输入主题。";webButton.Margin=new Thickness(0,0,8,0);Add(header,webButton,0,3);
-   cancel=ActionBtn("停止",()=>stop?.Cancel());cancel.Margin=new Thickness(8,0,0,0);cancel.Visibility=Visibility.Collapsed;Add(header,cancel,0,5);
+   var authors=ActionBtn("我的作者",MyAuthors);authors.Margin=new Thickness(8,0,0,0);Add(header,authors,0,5);
+   cancel=ActionBtn("停止",()=>stop?.Cancel());cancel.Margin=new Thickness(8,0,0,0);cancel.Visibility=Visibility.Collapsed;Add(header,cancel,0,6);
    var body=GridOf("*,16,337");body.Margin=new Thickness(26,0,26,0);Add(root,body,1);
    var left=GridOf("*","54,3,*,42");Add(body,Card(left,0));
    filters=Horizontal();filters.Margin=new Thickness(13,0,0,0);Add(left,filters);
@@ -175,6 +176,13 @@ partial class App{
    }else{
      add(x.Title,17,"193E34",true,0);note(x.Repo+"    "+x.Date);
      if(x.Origin=="B 站"&&x.Intro.StartsWith("UP 主"))note(x.Intro);
+     if(x.Origin=="B 站"&&UpShelf.Valid(x.UpId)){
+       var save=ActionBtn("收藏作者  ·  UID "+x.UpId,()=>{
+         try{Message(UpShelf.Edit(Options.Home,x.UpId,x.UpName,true)?"已收藏到「我的作者」，可按需查动态。":"此 UID 已收藏，可在「我的作者」中管理。");}
+         catch(Exception ex){Message("收藏未保存  ·  "+ex.Message);}
+       });
+       save.HorizontalAlignment=HorizontalAlignment.Left;save.FontSize=12;Add(inspect,save,0,0,8);
+     }
      link("查看作者发布页  ↗",x.Page);
      title("版本与适配");
      note("发布   "+(x.Tag==""?"未标明":x.Tag)+(x.Local!=""?"    /    本机 "+x.Local:"    /    未匹配本地包"));

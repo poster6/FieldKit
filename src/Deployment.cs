@@ -79,6 +79,7 @@ static class DeployPack {
    using(db.Writer()){
     db.Guard();FirstRun.Check(db.Game);
     if(!db.Active.Any())throw new IOException("请先启用模组。");
+    Mod.ValidateSelection(db.Active);
     if(new DriveInfo(Path.GetPathRoot(db.Game)).DriveFormat!="NTFS")throw new IOException("游戏需要位于本机 NTFS 磁盘。");
     var md=Path.Combine(db.Game,"ModData");Store.Regular(md);
     CheckOwned(Target(db));CheckOwned(Previous(db));
