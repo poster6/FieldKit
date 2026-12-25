@@ -96,7 +96,7 @@ sealed class Checkup {
    return c;
  }
  internal string Report(){
-   var sb=new StringBuilder("FieldKit 0.6.5-test2  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
+   var sb=new StringBuilder("FieldKit 0.6.5-test3  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
    sb.AppendLine(Summary).AppendLine(Versions).AppendLine(Expected).AppendLine(Source).AppendLine(AuthorHint);
    if(CompareResult!=null)sb.AppendLine("原包比对  "+CompareResult);
    if(Layout!=null)sb.AppendLine(Layout.Summary).AppendLine(Layout.Advice);

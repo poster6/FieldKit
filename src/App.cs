@@ -21,7 +21,7 @@ using static System.Windows.VerticalAlignment;
 [assembly:AssemblyDescription("第一作者 GPT-6.3 Astra ｜ 联合作者 开个玩啸 ｜ 战地 1 离线模组管理器")]
 [assembly:AssemblyCopyright("第一作者 GPT-6.3 Astra · 联合作者 开个玩啸")]
 [assembly:AssemblyVersion("0.6.5.0")]
-[assembly:AssemblyFileVersion("0.6.5.2")]
+[assembly:AssemblyFileVersion("0.6.5.3")]
 namespace FieldKit {
 partial class App {
  Store lib;

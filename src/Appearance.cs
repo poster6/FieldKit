@@ -92,6 +92,8 @@ partial class App{
    var side=new StackPanel();Add(body,Card(side,21),0,2);
    Add(side,Label("B 站账号与查新",19,"173A32",true));
    Add(side,Para("使用独立的 B 站官网窗口扫码登录。登录由网页处理，不需要粘贴 Cookie。",13),0,0,10);
+   biliSession=Para("打开 B 站网页后自动识别登录状态，未登录时查新可能不完整。",13,"965424");
+   Add(side,biliSession,0,0,8);
    var login=ActionBtn("打开 B 站登录窗口   ↗",()=>Browse("login"),true);
    Add(side,login,0,0,14);
    var line=GridOf("*,8,*","A");Add(side,line,0,0,9);
@@ -107,15 +109,18 @@ partial class App{
    Add(side,Para("开启后先核查两位作者，再搜索视频。网页窗口可单独操作，暂停匿名接口及按包名补查。点击「带回结果」合并到列表。",13),0,0,3);
    Add(side,Label("登录与隐私",15,"27463F",true),0,0,18);
    Add(side,Para("登录只保存在此设备的独立浏览器内。网页结果仅供本地对照。要移除登录，请在窗口中选择「清除会话」。",13),0,0,7);
-   Add(side,Para("若仍遇到 412 或验证，请按网页提示操作，也可以单独搜索视频。访问受限不能说明已是最新版。",12,"965424"),0,0,10);
+   Add(side,Para("若遇到 412 请登录或按官网提示验证。查新暂停 15 分钟，已有结果可带回。访问受限不能说明已是最新版。",12,"965424"),0,0,10);
    pages[3].Children.Add(new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
    ThemeIndicator();lookup.IsEnabled=!settings.WebCheck;
  }
  Station openStation;
- void Browse(string op){
+ TextBlock biliSession;
+ void Browse(string op,string[] authors=null){
    if(openStation!=null){openStation.FocusWindow();return;}
    if(busy)return;
-   var station=new Station();
+   var station=new Station{SelectedAuthors=authors,ShowSession=status=>{
+     if(biliSession!=null)biliSession.Text="最近检测  "+DateTime.Now.ToString("HH:mm")+"  ·  "+status;
+   }};
    openStation=station;
    try{
      station.Open(w,keyword.Text.Trim(),op,accepted=>{
@@ -126,7 +131,7 @@ partial class App{
            if(op!="login"){
              catalog.Log.AddRange(station.Journal);
              catalog.Log.Add("B 站网页 · 未带回结果，作者版本未核实。");
-             Message("未带回 B 站结果，不能确认作者最新版本。其他来源仍可使用。");
+             Message(station.Warning!=""?station.Warning:"未带回 B 站结果，不能确认作者最新版本。其他来源仍可使用。");
            }
            return;
          }
@@ -141,7 +146,7 @@ partial class App{
          videoFilter.Clear();onlineTab=6;active=null;
          if(station.Found.All(VideoQuery.Broad))broadVideos.IsChecked=true;
          if(!busy){if(page==3)Page(1);else if(page==1)ShowItems();}
-         Message("B 站新增 "+count+" 项。"+(station.Incomplete?"部分核查未完成，请核对作者动态。":"视频线索请核对原文。"));
+         Message("B 站新增 "+count+" 项。"+(station.Warning!=""?station.Warning:station.Incomplete?"部分核查未完成，请核对作者动态。":"视频线索请核对原文。"));
        }catch(Exception ex){Message("网页结果处理失败 · "+Net.Failure(ex));}
      });
    }catch(Exception ex){openStation=null;Message("B 站窗口不可用，其他来源仍可使用。");Maintenance.Log(lib,"station",ex);}

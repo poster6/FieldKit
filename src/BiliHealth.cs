@@ -20,7 +20,7 @@ internal sealed class BiliHealth {
      if(s=="HTTP "+h||s.Contains("返回 HTTP "+h+"，"))return true;
    return s.StartsWith("动态受限 ")||s.StartsWith("检索受限 ");
  }
- internal string Hint=>"B 站暂未核实，自动请求已暂停约 "+Minutes+" 分钟。可点「B 站查新」手动核对。";
+ internal string Hint=>"B 站访问受限，版本未核实。查新暂停约 "+Minutes+" 分钟，请登录或按官网提示验证，稍后手动重试。";
 }
 partial class Catalog {
  internal string BiliNotice="";

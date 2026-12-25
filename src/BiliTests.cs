@@ -15,6 +15,34 @@ internal static class BiliTests {
    if(!result)throw new Exception(message);Console.Error.WriteLine("PASS "+message);
  }
  static async Task RunCases(){
+   const string feed="https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space?host_mid=519603070";
+   Expect(Station.StatusText("guest").Contains("未登录")&&Station.StatusText("guest").Contains("不完整"),"explicit signed out warning");
+   Expect(Station.StatusText("unknown").Contains("待确认")&&!Station.StatusText("unknown").Contains("已登录"),"unknown page not treated as logged in");
+   Expect(Station.StatusText("user").Contains("已登录")&&Station.StatusText("verify").Contains("验证"),"signed in and challenge prompts");
+   string reason=Station.ResourceRefusal(feed,412);
+   Expect(reason.Contains("动态列表")&&reason.Contains("官网登录")&&BiliHealth.Restricted(new IOException(reason))&&!reason.Contains("519603070"),"recognize feed 412 with page HTTP 200 and omit query");
+   Expect(Station.ResourceRefusal(feed,200)==""&&Station.ResourceRefusal(feed.Replace("api.bilibili.com","api.bilibili.com.example.org"),412)==""&&
+     Station.ResourceRefusal("https://api.bilibili.com/image.png",412)=="","ignore unrelated assets and offsite responses");
+   Expect(Station.ResourceRefusal("https://api.bilibili.com/x/web-interface/wbi/search/type?x=1",429).Contains("429"),"search response rate limit");
+   var order=new List<string>();int gaps=0,failed=0;
+   Func<int,Task> wait=ms=>{if(ms<3000)throw new Exception("too fast");gaps++;return Task.CompletedTask;};
+   var completed=await BiliBatch.Run(new[]{"15","2","15","3"},()=>{},wait,(id,i,n)=>{
+     order.Add(id);if(id=="2")throw new IOException("unreadable");return Task.CompletedTask;
+   },msg=>failed++);
+   Expect(completed==2&&failed==1&&gaps==2&&string.Join(",",order)=="15,2,3","sequential dedup, gaps and partial failure");
+   foreach(string[] input in new[]{new string[0],new[]{"1","1/abc"},Enumerable.Range(1,11).Select(x=>x.ToString()).ToArray()}){
+     try{await BiliBatch.Run(input,()=>{},wait,(id,i,n)=>{throw new Exception("unexpected navigation");},msg=>{});throw new Exception("accepted invalid batch");}
+     catch(IOException){Expect(true,"invalid or oversize selection refused before visiting");}
+   }
+   order.Clear();
+   try{await BiliBatch.Run(new[]{"1","2","3"},()=>{},wait,(id,i,n)=>{
+     if(i==2)throw new IOException(reason);order.Add(id);return Task.CompletedTask;
+   },msg=>{});throw new Exception("ignored 412");}
+   catch(IOException ex){Expect(BiliHealth.Restricted(ex)&&order.Single()=="1","412 interrupts batch without losing previous authors");}
+   bool stopped=false;order.Clear();
+   try{await BiliBatch.Run(new[]{"1","2"},()=>{if(stopped)throw new OperationCanceledException();},ms=>{stopped=true;return Task.CompletedTask;},
+     (id,i,n)=>{order.Add(id);return Task.CompletedTask;},msg=>{});throw new Exception("continued after stop");}
+   catch(OperationCanceledException){Expect(order.Single()=="1","cancel during gap does not load another page");}
    var plan=VideoQuery.Plan("");
    Expect(plan.Length==5&&plan.Any(q=>q.Latest)&&plan.Any(q=>q.Term.Contains("战地一")),"default discovery variants");
    Expect(VideoQuery.Plan("载具").All(q=>q.Term.Contains("载具")),"topic preserved in expanded queries");
