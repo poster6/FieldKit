@@ -97,7 +97,7 @@ class Mod {
      "\n可先取消勾选这些包后重试，无需删除文件或修改包头。");
  }
 }
-class Store {
+partial class Store {
  public string Game,Config,Backup,Current,Selected,Original,Stamp;
  public bool Fixture;
  public List<Mod> Mods=new List<Mod>();
@@ -286,6 +286,10 @@ class Store {
    if(Independent)((Dict)GetGame(doc)["Options"])["SelectedPack"]=name;
    var json=Js().Serialize(doc);
    if((string)((Dict)GetGame(Js().Deserialize<Dict>(json))["Packs"])[name]!=Spec())throw new IOException("配置回读异常。");
+   string file=WriteWithBackup(json);
+   Open(name);return file;
+ }
+ string WriteWithBackup(string json){
    Regular(Backup);Directory.CreateDirectory(Backup);
    string suffix=DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N").Substring(0,5);
    string file=Path.Combine(Backup,"manager_config-"+suffix+".json");
@@ -296,7 +300,7 @@ class Store {
      using(var f=new FileStream(temp,FileMode.CreateNew,FileAccess.Write))using(var w=new StreamWriter(f,new UTF8Encoding(false)))w.Write(json);
      Guard();File.Replace(temp,Config,null);
    }finally{if(File.Exists(temp))File.Delete(temp);}
-   Open(name);return file;
+   return file;
  }
  public void Import(string src,Action<string,string> plan=null){
    Guard();

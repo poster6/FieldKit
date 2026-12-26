@@ -21,8 +21,8 @@ using static System.Windows.VerticalAlignment;
 [assembly:AssemblyDescription("第一作者 GPT-6.3 Astra ｜ 联合作者 开个玩啸 ｜ 战地 1 离线模组管理器")]
 [assembly:AssemblyCopyright("第一作者 GPT-6.3 Astra · 联合作者 开个玩啸")]
 [assembly:AssemblyVersion("0.6.6.0")]
-[assembly:AssemblyFileVersion("0.6.6.1")]
-[assembly:AssemblyInformationalVersion("0.6.6-test1")]
+[assembly:AssemblyFileVersion("0.6.6.2")]
+[assembly:AssemblyInformationalVersion("0.6.6-test2")]
 namespace FieldKit {
 partial class App {
  Store lib;
@@ -96,6 +96,7 @@ partial class App {
   });
   option("查看离线组件及启动方案",()=>MessageBox.Show(w,lib.Components(),"FieldKit · 本机状态"));
   option("打开游戏 MOD 文件夹",()=>Explore(Path.Combine(lib.Game,"MOD")));
+  option("模组回收站…",OpenModBin);
   menu.Items.Add(new Separator());
   option("检查中断的安装",()=>{if(!lib.Dirty)Recover(true);else Info("请先保存或撤销本地改动。");});
   option("打开诊断日志",()=>Explore(Maintenance.LogDirectory(lib)));
@@ -110,9 +111,11 @@ partial class App {
   Click("Backups",()=>{menu.PlacementTarget=Btn("Backups");menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;menu.IsOpen=true;});
   menu.Items.Add(new Separator());
   option("关于 FieldKit",()=>MessageBox.Show(w,
-    "FieldKit  0.6.6-test1\n战地 1 离线模组管理器\n\n第一作者　GPT-6.3 Astra\n联合作者　开个玩啸（B 站）\n\n特别致谢\nbili_19547018715（UID 519603070） · MSK 离线人机\n林-hanhan（UID 456388089） · BF1BOT AI Patch 与参数控制台\n感谢两位作者持续维护战地 1 的离线玩法。\n\n玩家自制，非官方工具。仅供离线使用。\ngithub.com/poster6/FieldKit",
+    "FieldKit  0.6.6-test2\n战地 1 离线模组管理器\n\n第一作者　GPT-6.3 Astra\n联合作者　开个玩啸（B 站）\n\n特别致谢\nbili_19547018715（UID 519603070） · MSK 离线人机\n林-hanhan（UID 456388089） · BF1BOT AI Patch 与参数控制台\n感谢两位作者持续维护战地 1 的离线玩法。\n\n玩家自制，非官方工具。仅供离线使用。\ngithub.com/poster6/FieldKit",
     "关于 FieldKit",MessageBoxButton.OK,MessageBoxImage.Information));
   Click("Locate",()=>Explore(Path.Combine(lib.Dir,selected.File),true));
+  Btn("TrashMod").Foreground=B("BA4D20");
+  Click("TrashMod",()=>TrashMod(selected));
   Click("Up",()=>Move(-1));Click("Down",()=>Move(1));
   Click("Deploy",Deploy);Click("Save",()=>Save(false));Click("Clone",()=>Save(true));Click("Report",Report);
   Click("Import",()=>{var dlg=new OpenFileDialog{Title="导入本地 Frosty 模组",Filter="Frosty 模组|*.fbmod",Multiselect=true};
@@ -186,7 +189,7 @@ partial class App {
    if(d.ShowDialog(w)!=true)return;
    var t=new StringBuilder();
    t.AppendLine("FieldKit  /  "+lib.Current+"    "+DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
-   t.AppendLine("FieldKit 0.6.6-test1    第一作者 GPT-6.3 Astra    联合作者 开个玩啸");
+   t.AppendLine("FieldKit 0.6.6-test2    第一作者 GPT-6.3 Astra    联合作者 开个玩啸");
    t.AppendLine(lib.Built()+"    启用 "+lib.Active.Count()+"    资源冲突 "+lib.Conflicts+" 对");
    t.AppendLine("依据启用包的资源名称和摘要比较。清单一致只代表文件名、顺序和版本相符。");
    foreach(Mod m in lib.Mods.OrderByDescending(x=>x.On)){
@@ -216,6 +219,12 @@ partial class App {
    Rows.Items.Clear();var active=lib.Active.ToList();
    foreach(Mod m in results){
      var row=new ListBoxItem{Tag=m,Content=Row(m,active.IndexOf(m)+1),ToolTip=m.File};
+     if(CanTrash(m)){
+       var remove=new MenuItem{Header="删除文件…"};
+       remove.Click+=(s,e)=>{try{TrashMod(m);}catch(Exception ex){Error(ex);}};
+       row.ContextMenu=new ContextMenu{Items={remove}};
+       row.PreviewMouseRightButtonDown+=(s,e)=>row.IsSelected=true;
+     }
      Rows.Items.Add(row);if(m==selected)Rows.SelectedItem=row;
    }
    if(center&&Rows.SelectedItem!=null)Rows.ScrollIntoView(Rows.SelectedItem);
@@ -265,6 +274,7 @@ partial class App {
    int i=lib.Active.ToList().IndexOf(m);
    Btn("Up").IsEnabled=i>0;Btn("Down").IsEnabled=i>=0&&i<lib.Active.Count()-1;
    Btn("Locate").IsEnabled=m!=null&&File.Exists(Path.Combine(lib.Dir,m.File));
+   Btn("TrashMod").IsEnabled=CanTrash(m);
    Text("Number").Text=m==null?"":m.On?"加载顺序  "+(i+1).ToString("00"):"未启用";
    if(m==null){sp.Children.Add(Label("选择左侧模组查看详情"));return;}
    Action<string,int,string,bool,int> line=(str,size,color,bold,top)=>{

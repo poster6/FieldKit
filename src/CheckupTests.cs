@@ -81,6 +81,7 @@ partial class App {
    if(File.ReadAllText(Path.Combine(db.Game,"bf1.exe")).Trim()!="test fixture only")throw new IOException("Expected a fixture");
    Directory.CreateDirectory(root);
    FormatCases(root,Test);
+   RemovalCases(root,Test);
    var game=Path.Combine(root,"中文 夹具");Directory.CreateDirectory(game);
    foreach(var rel in new[]{"bf1.exe",@"Patch\layout.toc",@"Data\layout.toc",@"Patch\initfs_Win32"}){
      string path=Path.Combine(game,rel);Directory.CreateDirectory(Path.GetDirectoryName(path));File.WriteAllText(path,"test fixture only");
@@ -204,6 +205,12 @@ partial class App {
 
    ui.w.WindowStartupLocation=WindowStartupLocation.Manual;ui.w.ShowActivated=false;ui.w.ShowInTaskbar=false;
    ui.w.Left=-4600;ui.w.Top=-2600;ui.w.Show();
+   ui.w.UpdateLayout();
+   Test(ui.Btn("TrashMod").IsEnabled&&ui.Btn("TrashMod").ActualWidth>=68&&
+     ((System.Windows.Controls.ListBoxItem)ui.Rows.Items[0]).ContextMenu!=null,"local removal button and row menu");
+   ui.El<System.Windows.Controls.TextBox>("Search").Text="no matches "+Guid.NewGuid().ToString("N");
+   Test(!ui.Btn("TrashMod").IsEnabled&&ui.selected==null,"filtered-out selection cannot be deleted");
+   ui.El<System.Windows.Controls.TextBox>("Search").Clear();
    foreach(bool night in new[]{false,true}){
      ui.SetPalette(night);ui.diagPainted=false;
      ui.diagCapture=Path.Combine(root,night?"dark.png":"light.png");
