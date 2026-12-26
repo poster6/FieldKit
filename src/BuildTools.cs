@@ -28,7 +28,7 @@ static partial class BuildTools {
    string tmp=Cached+"."+Guid.NewGuid().ToString("N");
    try{
     using(var client=new HttpClient{Timeout=TimeSpan.FromMinutes(8)}){
-     client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.6-test4");
+     client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.6-test5");
      client.MaxResponseContentBufferSize=83316582;
      var bytes=client.GetByteArrayAsync(Url).GetAwaiter().GetResult();
      using(var data=new MemoryStream(bytes))Verify(data);
@@ -82,17 +82,30 @@ static partial class BuildTools {
       CreateNoWindow=true,UseShellExecute=false,WorkingDirectory=folder,RedirectStandardOutput=true,RedirectStandardError=true,
       StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
     status("正在读取游戏资源，首次索引可能需要几分钟…");
-    using(var proc=Process.Start(psi)){
-      var err=proc.StandardError.ReadToEndAsync();
-      string line;
-      while((line=proc.StandardOutput.ReadLine())!=null){
-        if(line.StartsWith("Creating ModData"))status("正在生成方案资源…");
-        if(line.StartsWith("Writing to cache (Super"))status("正在整理资源索引…");
+    BuildFailure Attempt(bool retry){
+      using(var proc=Process.Start(psi)){
+        var err=proc.StandardError.ReadToEndAsync();
+        string line;
+        while((line=proc.StandardOutput.ReadLine())!=null){
+          if(line.StartsWith("Creating ModData"))status("正在生成方案资源…");
+          if(line.StartsWith("Writing to cache (Super"))status("正在整理资源索引…");
+        }
+        proc.WaitForExit();
+        string msg=err.GetAwaiter().GetResult();
+        return proc.ExitCode==0?null:new BuildFailure(msg,request,retry);
       }
-      proc.WaitForExit();
-      string msg=err.GetAwaiter().GetResult();
-      if(proc.ExitCode!=0)throw new BuildFailure(msg,request);
     }
+    var failure=Attempt(false);
+    // A cache copied from a different language installation may pass the layout hashes.
+    // Rebuild once in this private workspace, before any deployment files have been created.
+    if(localization&&warm&&failure?.IndexMiss==true&&!Directory.Exists(request[2])&&!File.Exists(request[2])){
+      status("旧索引中缺少语言资源，正在重新索引并重试一次…");
+      Store.Regular(cacheDir);Store.Regular(index);
+      File.Delete(index);
+      warm=false;
+      failure=Attempt(true);
+    }
+    if(failure!=null)throw failure;
     if(!warm&&File.Exists(index))try{
      if(File.Exists(cache))File.Delete(cache);
      if(File.Exists(cache+".sha256"))File.Delete(cache+".sha256");

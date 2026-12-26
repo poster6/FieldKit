@@ -20,6 +20,7 @@ sealed class ModAudit {
  readonly List<Tuple<long,int>> images=new List<Tuple<long,int>>();
  static readonly string[] kinds={"内嵌","EBX","RES","Chunk","Bundle"};
  internal int Localized;
+ readonly List<string> localeCodes=new List<string>();
  int otherHandlers;
  Mod mod;
  internal bool Warning=>Error!=null||Handlers.Count>0||FailedImages>0||OddGuid>0;
@@ -44,7 +45,7 @@ sealed class ModAudit {
    if(index<0){References++;return;}
    if((flags&8)!=0)Added++;
    if(handler==0)return;
-   if(kind==1&&handler==LocalizationPin.Handler){Localized++;return;}
+   if(kind==1&&handler==LocalizationPin.Handler){Localized++;if(localeCodes.Count<16)localeCodes.Add(LocalizationPin.Label(name));return;}
    if(kind==3&&handler==0xBD9BFB65u){Legacy++;return;}
    string key=kinds[kind]+" 0x"+handler.ToString("X8");
    if(Handlers.TryGetValue(key,out int n))Handlers[key]=n+1;
@@ -97,7 +98,7 @@ sealed class ModAudit {
    s.Append("  新增 "+Added+"  引用 "+References+"  Legacy "+Legacy+"  异常 GUID "+OddGuid);
    s.Append("  预览 "+images.Count+"（失败 "+FailedImages+"，跳过 "+Skipped+"）");
    if(Handlers.Count>0)s.Append((local?"\n":"  ")+"未支持标记 "+string.Join("、",Handlers.Select(x=>x.Key+" × "+x.Value)));
-   if(Localized>0)s.Append((local?"\n":"  ")+"本地化 "+Localization+" × "+Localized+"  FsUITextDatabase / FsLocalizationPlugin");
+   if(Localized>0)s.Append((local?"\n":"  ")+"本地化 "+Localization+" × "+Localized+"  ["+string.Join(", ",localeCodes)+(Localized>localeCodes.Count?", …":"")+"]  FsUITextDatabase / FsLocalizationPlugin");
    if(otherHandlers>0)s.Append("  其余标记 "+otherHandlers+" 项");
    return s.ToString();
  }

@@ -95,14 +95,19 @@ sealed class BuildFailure:IOException {
  internal readonly string Code,Phase,Trace,FileName;
  readonly string[] files;
  internal bool SameOrder(IEnumerable<string> current)=>files.SequenceEqual(current,StringComparer.OrdinalIgnoreCase);
- internal BuildFailure(string stderr,string[] request):base(Incidents.BuildMessage(stderr)){
+ internal readonly bool IndexMiss;
+ internal BuildFailure(string stderr,string[] request,bool rebuilt=false):base(Incidents.BuildMessage(stderr)){
    files=request.Skip(3).ToArray();
    var m=Incidents.BuildCode(stderr);
    Code=m.Success?m.Groups[1].Value:"IO";Phase=m.Success?m.Groups[2].Value:"UNKNOWN";
    int.TryParse(m.Groups[3].Value,out int order);
    if(Phase=="MODS"&&order>0&&order<=files.Length)FileName=files[order-1];
+   var detail=m.Groups[5].Value;
+   IndexMiss=!rebuilt&&Code=="IO"&&Phase=="MODS"&&m.Groups[4].Value=="RESOURCES"&&FileName!=null&&
+     m.Groups[7].Success&&m.Groups[7].Value!="OTHER"&&(detail=="LOC_MISSING"||detail=="LOC_BINARY"||detail=="LOC_HIST");
    Trace=Phase+" / "+Code+(FileName==null?"":" / #"+order.ToString("00"))+
-     (m.Groups[4].Success?" / "+m.Groups[4].Value+" / "+m.Groups[5].Value:"");
+     (m.Groups[4].Success?" / "+m.Groups[4].Value+" / "+m.Groups[5].Value:"")+
+     (m.Groups[6].Success?" / TEXT#"+m.Groups[6].Value+" / "+m.Groups[7].Value:"")+(rebuilt?" / 已重建索引重试":"");
  }
 }
 static class Incidents {
@@ -120,7 +125,7 @@ static class Incidents {
    return "IO";
  }
  internal static Match BuildCode(string stderr)=>Regex.Match(stderr.TrimEnd('\r','\n'),
-   @"(?m)^FK_IO (CRC|DENIED|SPACE|LOCK|IO) (INIT|INDEX|MODS|WRITE)(?: ([0-9]{1,7}) (START|OPEN|RESOURCES|MERGE|OUTPUT) (HANDLER|LOC_DATA|LOC_PLUGIN|LOC_TARGET|LOC_MIX|MEMORY|EOF|INVALID|FORMAT|UNSUPPORTED|KEY|NULL|OVERFLOW|ARG|OTHER))?\z");
+   @"(?m)^FK_IO (CRC|DENIED|SPACE|LOCK|IO) (INIT|INDEX|MODS|WRITE)(?: ([0-9]{1,7}) (START|OPEN|RESOURCES|MERGE|OUTPUT) (HANDLER|LOC_DATA|LOC_PLUGIN|LOC_TARGET|LOC_MIX|LOC_LOOKUP|LOC_MISSING|LOC_READ|LOC_TYPE|LOC_FIELDS|LOC_BINARY|LOC_HIST|MEMORY|EOF|INVALID|FORMAT|UNSUPPORTED|KEY|NULL|OVERFLOW|ARG|OTHER)(?: ([1-9][0-9]{0,5}) ("+LocalizationPin.Codes+@"))?)?\z");
  internal static string BuildMessage(string stderr){
    var m=BuildCode(stderr);
    string code=m.Success?m.Groups[1].Value:Classify(new IOException(stderr));
@@ -129,6 +134,19 @@ static class Incidents {
    if(code=="IO"&&m.Groups[5].Value=="MEMORY")return where+"内存分配失败。请关闭占用较高的程序后重试。";
    if(code=="IO"&&phase=="MODS"){
      string which=int.TryParse(m.Groups[3].Value,out int n)&&n>0?"第 "+n+" 个模组":"模组";
+     if(m.Groups[6].Success){
+       var label=m.Groups[7].Value;
+       string target=which+"的第 "+m.Groups[6].Value+" 个文本库（"+(label=="OTHER"?"非标准名称":label)+"）";
+       switch(m.Groups[5].Value){
+         case "LOC_LOOKUP":return target+"查询游戏资源索引时出错。";
+         case "LOC_MISSING":return target+"未在游戏索引中找到。请核对作者要求的语言和游戏版本。";
+         case "LOC_READ":return target+"已有索引，但读取或解析失败。请核对游戏资源。";
+         case "LOC_TYPE":return target+"的资源类型与 BF1 文本库不符，请核对模组版本。";
+         case "LOC_FIELDS":return target+"的文本库字段无法读取，请反馈诊断摘要。";
+         case "LOC_BINARY":return target+"缺少文本数据块索引，请核对语言资源。";
+         case "LOC_HIST":return target+"缺少字符表数据块索引，请核对语言资源。";
+       }
+     }
      if(m.Groups[5].Value=="LOC_PLUGIN")return which+"无法核验本地化插件。请在一键诊断中选择完整的 Frosty 1.0.6.3 原包。";
      if(m.Groups[5].Value=="LOC_DATA")return which+"本地化文本补丁格式异常，请核对模组原包。";
      if(m.Groups[5].Value=="LOC_TARGET")return which+"无法合并游戏文本资源，请核对 BF1 语言资源与模组适用版本。";

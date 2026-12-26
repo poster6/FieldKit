@@ -164,7 +164,7 @@ partial class App {
      }
      int localized=scan.Mods.Sum(m=>m.Localized);
      if(localized>0)Add(panel,Para("本地化文本 "+localized+" 项 · "+(scan.Frost?.Localization==true&&scan.Frost.Path!=null?
-       "已找到匹配的 FsLocalizationPlugin，部署时按启用顺序合并。":"请在「寒霜构建组件」中核验含 FsLocalizationPlugin 的完整原包。"),13),0,0,5);
+       "FsLocalizationPlugin 已核验。游戏文本库需在部署时另行检查。":"请在「寒霜构建组件」中核验含 FsLocalizationPlugin 的完整原包。"),13),0,0,5);
      if(scan.Manual!=null)Detail(panel,scan.Manual);
      var ordered=scan.Mods.OrderByDescending(x=>x.Warning).ThenByDescending(x=>Store.Same(x.LocalName,scan.BuildFile)).ThenByDescending(x=>x.Localized>0).ToArray();
      int shown=ordered.Length==1?1:Math.Min(3,ordered.Count(x=>x.Warning||x.Localized>0||Store.Same(x.LocalName,scan.BuildFile)));

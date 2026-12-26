@@ -85,6 +85,16 @@ partial class App {
      var issue=new BuildFailure("FK_IO IO MODS 2 RESOURCES "+reason,req);
      test(issue.Trace.EndsWith(reason)&&issue.FileName==req[4]&&!issue.Message.Contains("时出错"),"localization diagnosis "+reason);
    }
+   test(LocalizationPin.Label("localization/fs_zh_loc")=="ZH"&&LocalizationPin.Label("LOCALIZATION/FS_US_LOC")=="US"&&LocalizationPin.Label("private")=="OTHER","locale labels restricted");
+   foreach(var reason in new[]{"LOC_LOOKUP","LOC_MISSING","LOC_READ","LOC_TYPE","LOC_FIELDS","LOC_BINARY","LOC_HIST"}){
+     var fail=new BuildFailure("FK_IO IO MODS 2 RESOURCES "+reason+" 2 ZH",req);
+     test(fail.Trace.Contains(reason+" / TEXT#2 / ZH")&&fail.Message.Contains("第 2 个文本库")&&fail.FileName==req[4],"target failure "+reason);
+   }
+   test(!Incidents.BuildCode("FK_IO IO MODS 2 RESOURCES LOC_READ 1 private").Success,"reject arbitrary text tags");
+   const string miss="FK_IO IO MODS 2 RESOURCES LOC_MISSING 1 ZH";
+   test(new BuildFailure(miss,req).IndexMiss&&!new BuildFailure(miss,req,true).IndexMiss,"single index retry");
+   foreach(var other in new[]{miss.Replace("IO MODS","CRC MODS"),miss.Replace("ZH","OTHER"),miss.Replace("LOC_MISSING","LOC_READ"),miss.Replace("RESOURCES","MERGE")})
+     test(!new BuildFailure(other,req).IndexMiss,"no retry for unrelated failure "+other);
    var unknown=new ModAudit();unknown.Resource(5,2,0,"qa/res",0,LocalizationPin.Handler);
    test(unknown.Warning&&unknown.Localized==0,"matching id on wrong resource type still blocked");
    var result=new Checkup();
@@ -260,7 +270,7 @@ partial class App {
    ui.lib.Mods.Clear();
    ui.lib.Mods.Add(Mod.Read(fixture));ui.lib.Mods[0].On=true;ui.lib.Original=ui.lib.Spec();
    ui.Render();
-   ui.lastBuild=new BuildFailure("FK_IO IO MODS 1 RESOURCES LOC_TARGET",new[]{root,root,root}.Concat(ui.lib.Active.Select(x=>x.File)).ToArray());
+   ui.lastBuild=new BuildFailure("FK_IO IO MODS 1 RESOURCES LOC_MISSING 2 OTHER",new[]{root,root,root}.Concat(ui.lib.Active.Select(x=>x.File)).ToArray());
 
    ui.w.WindowStartupLocation=WindowStartupLocation.Manual;ui.w.ShowActivated=false;ui.w.ShowInTaskbar=false;
    ui.w.Left=-4600;ui.w.Top=-2600;ui.w.Show();

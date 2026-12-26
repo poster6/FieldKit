@@ -19,7 +19,7 @@ sealed class Checkup {
  internal string BuildTrace,BuildFile,BuildHint;
  internal bool OrderChanged,Stopped;
  internal int EnabledCount;
- internal string ModStatus=>Last=="CRC"?"检测到 CRC，已停止继续读取":(Stopped?"已停止 · ":"")+"已检查 "+Mods.Count+" / "+EnabledCount+" 个启用包，"+Mods.Count(m=>m.Warning)+" 个需核对";
+ internal string ModStatus=>Last=="CRC"?"检测到 CRC，已停止继续读取":(Stopped?"已停止 · ":"")+"包结构已查 "+Mods.Count+" / "+EnabledCount+"，"+Mods.Count(m=>m.Warning)+" 个结构警告"+(BuildTrace==null?"":" · 上次构建失败");
  internal void InspectMods(string dir,string[] files,BuildFailure failure,System.Threading.CancellationToken token){
    EnabledCount=files.Length;
    if(failure!=null){
@@ -123,7 +123,7 @@ sealed class Checkup {
    return c;
  }
  internal string Report(){
-   var sb=new StringBuilder("FieldKit 0.6.6-test4  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
+   var sb=new StringBuilder("FieldKit 0.6.6-test5  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
    sb.AppendLine(Summary).AppendLine(Versions).AppendLine(Expected).AppendLine(Source).AppendLine(AuthorHint);
    if(BuildTrace!=null)sb.AppendLine("上次构建  "+BuildTrace);
    sb.AppendLine("模组检查  "+ModStatus);

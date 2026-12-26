@@ -32,26 +32,37 @@ internal sealed class LocalizationPlan {
      FieldKitBuilder.ModNumber=i+1;
      if(!mods[i].NewFormat)throw new InvalidDataException();
      var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+     int ordinal=0;
      foreach(var r in mods[i].Resources.Where(x=>x.HasHandler)){
        if(r.Type==ModResourceType.Chunk&&(uint)r.Handler==0xBD9BFB65u)continue;
        if(r.Type!=ModResourceType.Ebx||(uint)r.Handler!=LocalizationPin.Handler)
          throw new FieldKitBuilder.HandlerRequired();
+       ordinal++;
        if(!seen.Add(r.Name))throw new LocalizationError("LOC_MIX");
        if(targets.ContainsKey(r.Name))continue;
+       string suffix=" "+ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture)+" "+LocalizationPin.Label(r.Name);
+       string cause="LOC_LOOKUP";
        try{
          // The lightweight cache can have empty type names. Inspect the actual root.
          var source=am.GetEbxEntry(r.Name);
-         if(source==null)throw new LocalizationError("LOC_TARGET");
-         object root=am.GetEbx(source).RootObject;
+         if(source==null)throw new LocalizationError("LOC_MISSING"+suffix);
+         cause="LOC_READ";
+         var ebx=am.GetEbx(source);
+         if(ebx==null||ebx.RootObject==null)throw new LocalizationError(cause+suffix);
+         object root=ebx.RootObject;
          var type=root.GetType();
-         if(type.Name!="FsUITextDatabase")throw new LocalizationError("LOC_TARGET");
+         if(type.Name!="FsUITextDatabase")throw new LocalizationError("LOC_TYPE"+suffix);
+         cause="LOC_FIELDS";
          var binary=(Guid)type.GetProperty("BinaryChunk").GetValue(root);
          var histogram=(Guid)type.GetProperty("HistogramChunk").GetValue(root);
-         if(am.GetChunkEntry(binary)==null||am.GetChunkEntry(histogram)==null)throw new LocalizationError("LOC_TARGET");
+         cause="LOC_BINARY";
+         if(am.GetChunkEntry(binary)==null)throw new LocalizationError(cause+suffix);
+         cause="LOC_HIST";
+         if(am.GetChunkEntry(histogram)==null)throw new LocalizationError(cause+suffix);
          if(!binaries.Add(binary))throw new LocalizationError("LOC_MIX");
          targets.Add(r.Name,binary);histograms.Add(histogram);
        }catch(Exception e)when(!(e is LocalizationError||e is OutOfMemoryException)){
-         throw new LocalizationError("LOC_TARGET",e);
+         throw new LocalizationError(cause+suffix,e);
        }
      }
    }
