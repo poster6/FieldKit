@@ -12,5 +12,5 @@ foreach($name in $refs){$options+='/r:'+(Join-Path $runtime ($name+'.dll'))}
 if(Test-Path -LiteralPath '.\FieldKit.ico'){$options+='/win32icon:FieldKit.ico'}
 foreach($lib in @('Core','Wpf')){$options+='/r:..\Microsoft.Web.WebView2.'+$lib+'.dll'}
 if($TestBuild){$options+='/define:FIELDKIT_TEST'}
-dotnet $csc @options (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' | Select-Object -ExpandProperty FullName)
+dotnet $csc @options '..\builder\LocalizationPin.cs' (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' | Select-Object -ExpandProperty FullName)
 if($LASTEXITCODE -ne 0){throw "Compiler exit $LASTEXITCODE"}

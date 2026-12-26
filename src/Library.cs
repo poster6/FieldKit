@@ -14,7 +14,7 @@ namespace FieldKit {
 class Mod {
  public string File,Name,Title="",Author="",Version="",Desc="",Issue="",Category="装备";
  public int Build,Format; public long Size; public string Digest="";
- public bool On,Listed;
+ public bool On,Listed,NeedsLocalization;
  public Dictionary<string,string> Assets=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
  public Dictionary<Mod,List<string>> Overlaps=new Dictionary<Mod,List<string>>();
  public string OverlapInfo => string.Join("\n",Overlaps.Select(x=>x.Key.Name+"   ·   "+x.Value.Count+" 项"));
@@ -74,6 +74,7 @@ class Mod {
          if(audit==null)hash=BitConverter.ToString(digest);
          r.ReadInt64();flags=r.ReadByte();handler=r.ReadUInt32();Str(r);
        }
+       if(kind==1&&handler==LocalizationPin.Handler)m.NeedsLocalization=true;
        audit?.Resource(i,kind,index,name,flags,handler);
        int n=Count(r,1000000);fs.Position+=4L*n;
        if(kind==2){fs.Position+=12;int n2=Count(r,16777216);fs.Position+=n2;}

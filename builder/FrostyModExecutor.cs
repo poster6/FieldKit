@@ -198,7 +198,7 @@ namespace Frosty.ModSupport
         private ConcurrentDictionary<int, ModBundleInfo> modifiedBundles = new ConcurrentDictionary<int, ModBundleInfo>();
         private ConcurrentDictionary<int, HashSet<string>> addedBundles = new ConcurrentDictionary<int, HashSet<string>>();
 
-        private ConcurrentDictionary<string, EbxAssetEntry> modifiedEbx = new ConcurrentDictionary<string, EbxAssetEntry>();
+        private ConcurrentDictionary<string, EbxAssetEntry> modifiedEbx = new ConcurrentDictionary<string, EbxAssetEntry>(StringComparer.OrdinalIgnoreCase);
         private ConcurrentDictionary<string, ResAssetEntry> modifiedRes = new ConcurrentDictionary<string, ResAssetEntry>();
         private ConcurrentDictionary<Guid, ChunkAssetEntry> modifiedChunks = new ConcurrentDictionary<Guid, ChunkAssetEntry>();
 
@@ -254,6 +254,8 @@ namespace Frosty.ModSupport
             return hash;
         }
 
+        private readonly LocalizationPlan textPlan = new LocalizationPlan();
+
         private void ProcessModResources(IResourceContainer fmod)
         {
             // Bundle whitelist may not contain the chunk bundle. This adds it to prevent issues
@@ -268,13 +270,17 @@ namespace Frosty.ModSupport
                 // pull existing bundles from asset manager
                 HashSet<int> bundles = new HashSet<int>();
 
+                // Preserve bundle links on reference-only resources without replacing generated data.
+                if (!(fmod is RuntimeResources) && textPlan.ReferenceOnly(resource))
+                    goto label_add_bundles;
+
                 if (resource.Type == ModResourceType.Bundle)
                 {
                     BundleEntry bEntry = new BundleEntry();
                     resource.FillAssetEntry(bEntry);
 
-                    addedBundles.TryAdd(bEntry.SuperBundleId, new HashSet<string>());
-                    addedBundles[bEntry.SuperBundleId].Add(bEntry.Name);
+                    var added = addedBundles.GetOrAdd(bEntry.SuperBundleId, _ => new HashSet<string>());
+                    lock (added) added.Add(bEntry.Name);
                 }
                 else if (resource.Type == ModResourceType.Ebx)
                 {
@@ -287,7 +293,7 @@ namespace Frosty.ModSupport
 
                             if (modifiedEbx.TryGetValue(resource.Name, out EbxAssetEntry entry))
                             {
-                                extraData = (HandlerExtraData)entry.ExtraData;
+                                extraData = entry.ExtraData as HandlerExtraData ?? throw new LocalizationError("LOC_MIX");
                             }
                             else
                             {
@@ -297,12 +303,11 @@ namespace Frosty.ModSupport
                                 resource.FillAssetEntry(entry);
                                 // the rest of the chunk will be populated via the handler
 
-                                ICustomActionHandler handler = UnsupportedHandler();
-                                if (handler != null)
-                                    extraData.Handler = handler;
+                                extraData.Handler = Localization.Create();
 
                                 // add in existing bundles
                                 var ebxEntry = am.GetEbxEntry(resource.Name);
+                                if (ebxEntry == null) throw new LocalizationError("LOC_TARGET");
                                 foreach (int bid in ebxEntry.Bundles)
                                 {
                                     bundles.Add(HashBundle(am.GetBundleEntry(bid)));
@@ -313,15 +318,14 @@ namespace Frosty.ModSupport
                             }
 
                             // merge new and old data together
-                            if (extraData != null)
-                                extraData.Data = extraData.Handler.Load(extraData.Data, data);
+                            extraData.Data = Localization.Merge(extraData.Data, data, resource.Sha1);
                         }
                         else
                         {
                             if (modifiedEbx.TryGetValue(resource.Name, out EbxAssetEntry existingEntry))
                             {
                                 if (existingEntry.ExtraData != null)
-                                    goto label_add_bundles;
+                                    throw new LocalizationError("LOC_MIX");
                                 if (existingEntry.Sha1 == resource.Sha1)
                                     goto label_add_bundles;
 
@@ -731,6 +735,9 @@ namespace Frosty.ModSupport
                     modList.Add(new FrostyMod(fi.FullName));
                 }
 
+                FieldKitBuilder.Step = "RESOURCES";
+                textPlan.Check(modList, am);
+
                 // Load Mod Resources
                 int currentMod = 0;
                 foreach (FrostyMod mod in modList)
@@ -763,17 +770,26 @@ namespace Frosty.ModSupport
                 assetEntries.AddRange(modifiedChunks.Values);
 
                 int currentResource = 0;
-                Parallel.ForEach(assetEntries, new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount }, entry =>
+                // RuntimeResources appends to paired lists. Keep the handler phase ordered.
+                foreach (var entry in assetEntries)
                 {
                     if (entry.ExtraData is HandlerExtraData handlerExtaData)
                     {
-                        handlerExtaData.Handler.Modify(entry, am, runtimeResources, handlerExtaData.Data, out byte[] data);
+                        byte[] data;
+                        if (entry is EbxAssetEntry)
+                        {
+                            data = Localization.Apply(handlerExtaData.Handler, entry, am, runtimeResources, handlerExtaData.Data);
+                            if (!textPlan.Matches(entry.Name, runtimeResources.Resources.Last().Name))
+                                throw new LocalizationError("LOC_TARGET");
+                        }
+                        else
+                            handlerExtaData.Handler.Modify(entry, am, runtimeResources, handlerExtaData.Data, out data);
 
                         if (!archiveData.TryAdd(entry.Sha1, new ArchiveInfo() { Data = data, RefCount = 1 }))
                             archiveData[entry.Sha1].RefCount++;
                     }
                     ReportProgress(currentResource++, assetEntries.Count);
-                });
+                }
 
                 // process any new resources added during custom handler modification
                 ProcessModResources(runtimeResources);

@@ -93,7 +93,7 @@ static class DeployPack {
      }
      Directory.CreateDirectory(md);
      var req=new[]{db.Game,db.Dir,stage}.Concat(db.Active.Select(x=>x.File)).ToArray();
-     BuildTools.Run(req,status);
+     BuildTools.Run(req,status,db.Active.Any(m=>m.NeedsLocalization));
      status("正在核对生成结果和模组顺序…");
      Validate(stage,db);File.WriteAllText(Path.Combine(stage,Marker),Record(db));
      Swap(db,stage,false);

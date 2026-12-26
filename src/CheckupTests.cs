@@ -67,7 +67,7 @@ partial class App {
    var normal=ModAudit.Inspect(path,1,token);
    test(!normal.Warning&&normal.Counts.SequenceEqual(new[]{5,1,1,1,1})&&normal.References==1&&normal.Blocks==4&&normal.Summary().Contains("预览 2"),"v4 audit aligns with library and decodes previews");
    var special=ModAudit.Inspect(local,2,token);
-   test(special.Handlers[ModAudit.Localization]==2&&special.Warning&&special.Advice.Contains("FsLocalizationPlugin"),"two FsUITextDatabase handler flags");
+   test(special.Localized==2&&!special.Warning&&special.Summary().Contains("FsLocalizationPlugin")&&Mod.Read(local).NeedsLocalization,"two FsUITextDatabase handler flags");
    test(ModAudit.Inspect(Path.Combine(root,"invalid-offset.fbmod"),1,token).Error!=null,"invalid offset flagged by diagnostics");
    var invalid=File.ReadAllBytes(path);
    invalid[index+4*16]=0;
@@ -81,6 +81,12 @@ partial class App {
    test(legacy.OddGuid==1&&legacy.Handlers.ContainsKey("Chunk 0xDEADBEEF"),"chunk and handler flags");
    var req=new[]{root,root,root,Path.GetFileName(path),Path.GetFileName(local)};
    var failure=new BuildFailure("private-api-value\nFK_IO IO MODS 2 RESOURCES HANDLER\r\n",req);
+   foreach(string reason in new[]{"LOC_PLUGIN","LOC_DATA","LOC_MIX","LOC_TARGET"}){
+     var issue=new BuildFailure("FK_IO IO MODS 2 RESOURCES "+reason,req);
+     test(issue.Trace.EndsWith(reason)&&issue.FileName==req[4]&&!issue.Message.Contains("时出错"),"localization diagnosis "+reason);
+   }
+   var unknown=new ModAudit();unknown.Resource(5,2,0,"qa/res",0,LocalizationPin.Handler);
+   test(unknown.Warning&&unknown.Localized==0,"matching id on wrong resource type still blocked");
    var result=new Checkup();
    result.InspectMods(root,req.Skip(3).ToArray(),failure,token);
    test(result.BuildFile==Path.GetFileName(local)&&!result.OrderChanged&&failure.Trace.Contains("#02")&&failure.Message.Contains("资源处理器"),"builder failure matched to corresponding mod");
@@ -204,6 +210,15 @@ partial class App {
    var clean=Path.Combine(root,"FrostyManager");
    BuildTools.Unpack(clean,good);BuildTools.VerifyFolder(clean);
    Test(BuildTools.FindAmong(new[]{clean}).Path==clean&&BuildTools.Pins.Count==13,"installed components verified");
+   Test(BuildTools.FindAmong(new[]{clean},true).Path==null,"localization requires an extra pin");
+   var loc=Path.Combine(root,"with-localization");
+   BuildTools.Unpack(loc,good,true);
+   Test(BuildTools.FindAmong(new[]{clean,loc},true).Path==loc,"skip incomplete installation and find localization plugin");
+   var pluginCopy=Path.Combine(root,"plugin-copy");
+   BuildTools.Unpack(pluginCopy,loc,true);
+   Test(Store.Sha(Path.Combine(pluginCopy,LocalizationPin.Path))==LocalizationPin.SHA256,"plugin copied from verified manager");
+   File.AppendAllText(Path.Combine(loc,LocalizationPin.Path),"invalid");
+   Test(BuildTools.FindAmong(new[]{loc},true).Path==null&&BuildTools.FindAmong(new[]{loc}).Path==loc,"reject changed plugin only when required");
    var trial=Path.Combine(root,"extracted-again");
    BuildTools.Unpack(trial,clean);BuildTools.VerifyFolder(trial);
    Test(File.Exists(Path.Combine(trial,"FieldKit.Build.exe")),"verified folder reuse");
@@ -245,7 +260,7 @@ partial class App {
    ui.lib.Mods.Clear();
    ui.lib.Mods.Add(Mod.Read(fixture));ui.lib.Mods[0].On=true;ui.lib.Original=ui.lib.Spec();
    ui.Render();
-   ui.lastBuild=new BuildFailure("FK_IO IO MODS 1 RESOURCES HANDLER",new[]{root,root,root}.Concat(ui.lib.Active.Select(x=>x.File)).ToArray());
+   ui.lastBuild=new BuildFailure("FK_IO IO MODS 1 RESOURCES LOC_TARGET",new[]{root,root,root}.Concat(ui.lib.Active.Select(x=>x.File)).ToArray());
 
    ui.w.WindowStartupLocation=WindowStartupLocation.Manual;ui.w.ShowActivated=false;ui.w.ShowInTaskbar=false;
    ui.w.Left=-4600;ui.w.Top=-2600;ui.w.Show();

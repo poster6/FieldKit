@@ -28,7 +28,7 @@ static partial class BuildTools {
    string tmp=Cached+"."+Guid.NewGuid().ToString("N");
    try{
     using(var client=new HttpClient{Timeout=TimeSpan.FromMinutes(8)}){
-     client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.6-test3");
+     client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.6-test4");
      client.MaxResponseContentBufferSize=83316582;
      var bytes=client.GetByteArrayAsync(Url).GetAwaiter().GetResult();
      using(var data=new MemoryStream(bytes))Verify(data);
@@ -39,18 +39,20 @@ static partial class BuildTools {
    }catch(Exception e){throw new IOException("无法获取官方组件。可把 1.0.6.3 原版 "+Zip+" 放到 FieldKit.exe 旁再试。\n"+Url+"\n"+e.Message,e);}
    finally{if(File.Exists(tmp))File.Delete(tmp);}
  }
- internal static void Unpack(string folder,string path){
+ internal static void Unpack(string folder,string path,bool localization=false){
    LibraryHub.LocalOnly(path);
-   if(Directory.Exists(path))VerifyFolder(path,folder);
+   if(Directory.Exists(path))VerifyFolder(path,folder,localization);
    else using(var f=File.OpenRead(path)){
     Verify(f);
     using(var zip=new ZipArchive(f,ZipArchiveMode.Read)){
-      foreach(string file in Pins.Keys){
+      foreach(var pin in Components(localization)){
+       string file=pin.Key;
        string key="FrostyModManager/"+file;
        var item=zip.Entries.Single(e=>Store.Same(e.FullName.Replace('\\','/'),key));
        var target=Path.Combine(folder,file);
        Directory.CreateDirectory(Path.GetDirectoryName(target));
        using(var input=item.Open())using(var output=new FileStream(target,FileMode.CreateNew))input.CopyTo(output);
+       if(Store.Sha(target)!=pin.Value)throw new IOException("寒霜组件校验失败  "+file);
       }
     }
    }
@@ -58,15 +60,16 @@ static partial class BuildTools {
    using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream("FieldKit.Build.exe"))
    using(var output=new FileStream(Path.Combine(folder,"FieldKit.Build.exe"),FileMode.CreateNew))input.CopyTo(output);
  }
- public static void Run(string[] request,Action<string> status){
+ public static void Run(string[] request,Action<string> status,bool localization=false){
    Store.Regular(Root);Directory.CreateDirectory(Root);
    status("正在查找原包和已安装的 Frosty 组件…");
-   var source=FindFrosty(request[0],request[1]);
+   var source=FindFrosty(request[0],request[1],localization);
    if(source.Path==null){status("正在从 GitHub 获取 Frosty 1.0.6.3，约 80 MB…");Fetch();}
    status("正在核对 SHA-256 和准备 BF1 组件…");
    string folder=Path.Combine(Root,Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
    try{
-    Unpack(folder,source.Path??Cached);
+    if(localization)status("正在核验寒霜本地化插件 FsLocalizationPlugin…");
+    Unpack(folder,source.Path??Cached,localization);
     var cacheDir=Path.Combine(folder,"Caches");
     var index=Path.Combine(cacheDir,"bf1.cache");
     var cache=Path.Combine(Root,"bf1-"+Store.Sha(Path.Combine(request[0],@"Patch\layout.toc")).Substring(0,16)+"-"+Store.Sha(Path.Combine(request[0],@"Data\layout.toc")).Substring(0,16)+".cache");

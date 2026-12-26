@@ -12,11 +12,17 @@ static partial class BuildTools {
  static string Preferred=>Path.Combine(Root,"source-1063.txt");
  internal sealed class Source {
    internal string Path,Warning;
-   internal string Status=>Path==null?"尚未匹配":Directory.Exists(Path)?"13 项组件已核验":"原包已核验";
+   internal bool Localization;
+   internal string Status=>(Path==null?"尚未匹配":Directory.Exists(Path)?"13 项组件已核验":"原包已核验")
+     +(Localization?(Path==null?" · 需要含 FsLocalizationPlugin 的完整寒霜原包":" · 含本地化插件 FsLocalizationPlugin"):"");
  }
- internal static void VerifyFolder(string dir,string output=null){
+ static IEnumerable<KeyValuePair<string,string>> Components(bool localization){
+   foreach(var pin in Pins)yield return pin;
+   if(localization)yield return new KeyValuePair<string,string>(LocalizationPin.Path,LocalizationPin.SHA256);
+ }
+ internal static void VerifyFolder(string dir,string output=null,bool localization=false){
    LibraryHub.LocalOnly(dir);
-   foreach(var pin in Pins){
+   foreach(var pin in Components(localization)){
      string path=Path.Combine(dir,pin.Key);
      if((Probe.Attributes(path)&FileAttributes.Directory)!=0)throw new IOException("同名目录 "+pin.Key);
      using(var f=File.OpenRead(path)){
@@ -31,10 +37,10 @@ static partial class BuildTools {
      }
    }
  }
- internal static string VerifyPick(string path){
+ internal static string VerifyPick(string path,bool localization=false){
    LibraryHub.LocalOnly(path);
    if(Store.Same(Path.GetFileName(path),"FrostyModManager.exe"))path=Path.GetDirectoryName(path);
-   if(Directory.Exists(path))VerifyFolder(path);
+   if(Directory.Exists(path))VerifyFolder(path,null,localization);
    else{
      if(!Store.Same(Path.GetExtension(path),".zip"))throw new IOException("请选择寒霜原包 ZIP 或 FrostyModManager.exe。");
      Probe.Attributes(path);
@@ -45,8 +51,8 @@ static partial class BuildTools {
    }
    return path;
  }
- internal static void Remember(string path){
-   var source=VerifyPick(path);
+ internal static void Remember(string path,bool localization=false){
+   var source=VerifyPick(path,localization);
    Store.Regular(Preferred);Directory.CreateDirectory(Root);
    string tmp=Preferred+"."+Guid.NewGuid().ToString("N");
    File.WriteAllText(tmp,source,new UTF8Encoding(false));
@@ -77,9 +83,9 @@ static partial class BuildTools {
      if(!string.IsNullOrWhiteSpace(mods)&&Path.GetDirectoryName(mods)!=null)yield return Path.GetDirectoryName(Path.GetDirectoryName(mods));
    }
  }
- internal static Source FindFrosty(string game,string dir)=>FindAmong(Candidates(game,dir));
- internal static Source FindAmong(IEnumerable<string> paths){
-   var result=new Source();int count=0;
+ internal static Source FindFrosty(string game,string dir,bool localization=false)=>FindAmong(Candidates(game,dir),localization);
+ internal static Source FindAmong(IEnumerable<string> paths,bool localization=false){
+   var result=new Source{Localization=localization};int count=0;
    foreach(var path in paths.Distinct(StringComparer.OrdinalIgnoreCase)){
      if(string.IsNullOrWhiteSpace(path))continue;
      try{
@@ -96,7 +102,7 @@ static partial class BuildTools {
          }
        }
        if(++count>16){result.Warning="候选较多，请手动选择。";break;}
-       result.Path=VerifyPick(path);return result;
+       result.Path=VerifyPick(path,localization);return result;
      }catch(Exception e)when(Locations.Skip(e)){
        if(Probe.ErrorCode(e)=="CRC")throw;
        result.Warning="部分候选项不匹配或无法访问，已跳过。";

@@ -43,7 +43,7 @@ sealed class Checkup {
  }
  internal string ScanTime=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
  internal int Problems=>Rows.Count(p=>!p.Good);
- internal static Checkup Scan(string game,string mods,string selected,bool classic,string extra,int total,int active,int invalid,string last){
+ internal static Checkup Scan(string game,string mods,string selected,bool classic,string extra,int total,int active,int invalid,string last,bool localization=false){
    var c=new Checkup{Last=last};
    Probe Read(string part,string title,string expected=null,long min=1,bool hash=false){
      var item=Probe.Read(Path.Combine(game,part),expected,min,hash);
@@ -90,7 +90,7 @@ sealed class Checkup {
        c.CanLocate=plan.Source==null;
      }catch(Exception e)when(Locations.Skip(e)){c.Source="当前选择无法核验，请回到离线人机页重新选择配套原包。";}
      c.AuthorHint=VersionWatch.Local(game,extra??BotLocation.Load(BotKit.Home,game).Folder,ai?.Hash);
-     try{c.Frost=BuildTools.FindFrosty(game,mods);}
+     try{c.Frost=BuildTools.FindFrosty(game,mods,localization);}
      catch(Exception e)when(Locations.Skip(e)){
        crc=Probe.ErrorCode(e)=="CRC";c.Frost=new BuildTools.Source{Warning=Probe.Reason(Probe.ErrorCode(e))+"。"};
      }
@@ -123,7 +123,7 @@ sealed class Checkup {
    return c;
  }
  internal string Report(){
-   var sb=new StringBuilder("FieldKit 0.6.6-test3  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
+   var sb=new StringBuilder("FieldKit 0.6.6-test4  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
    sb.AppendLine(Summary).AppendLine(Versions).AppendLine(Expected).AppendLine(Source).AppendLine(AuthorHint);
    if(BuildTrace!=null)sb.AppendLine("上次构建  "+BuildTrace);
    sb.AppendLine("模组检查  "+ModStatus);

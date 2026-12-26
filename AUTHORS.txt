@@ -1,5 +1,5 @@
 FieldKit · 战地 1 离线模组管理器
-0.6.6-test3
+0.6.6-test4
 
 第一作者　GPT-6.3 Astra
 联合作者　开个玩啸（B 站）
@@ -25,3 +25,5 @@ https://space.bilibili.com/519603070
 https://space.bilibili.com/456388089
 https://github.com/moom1zzziii-glitch/bf1_bot-Optimize
 两项作品均由原作者独立制作和维护。FieldKit 负责检测、资源管理和调用控制台。
+
+FsLocalizationPlugin · GalaxyMan2015、Mophead（FrostyToolsuite）。本包未附插件 DLL，运行时按需从 Frosty 1.0.6.3 核验并使用。

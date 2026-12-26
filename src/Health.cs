@@ -120,7 +120,7 @@ static class Incidents {
    return "IO";
  }
  internal static Match BuildCode(string stderr)=>Regex.Match(stderr.TrimEnd('\r','\n'),
-   @"(?m)^FK_IO (CRC|DENIED|SPACE|LOCK|IO) (INIT|INDEX|MODS|WRITE)(?: ([0-9]{1,7}) (START|OPEN|RESOURCES|MERGE|OUTPUT) (HANDLER|MEMORY|EOF|INVALID|FORMAT|UNSUPPORTED|KEY|NULL|OVERFLOW|ARG|OTHER))?\z");
+   @"(?m)^FK_IO (CRC|DENIED|SPACE|LOCK|IO) (INIT|INDEX|MODS|WRITE)(?: ([0-9]{1,7}) (START|OPEN|RESOURCES|MERGE|OUTPUT) (HANDLER|LOC_DATA|LOC_PLUGIN|LOC_TARGET|LOC_MIX|MEMORY|EOF|INVALID|FORMAT|UNSUPPORTED|KEY|NULL|OVERFLOW|ARG|OTHER))?\z");
  internal static string BuildMessage(string stderr){
    var m=BuildCode(stderr);
    string code=m.Success?m.Groups[1].Value:Classify(new IOException(stderr));
@@ -129,6 +129,10 @@ static class Incidents {
    if(code=="IO"&&m.Groups[5].Value=="MEMORY")return where+"内存分配失败。请关闭占用较高的程序后重试。";
    if(code=="IO"&&phase=="MODS"){
      string which=int.TryParse(m.Groups[3].Value,out int n)&&n>0?"第 "+n+" 个模组":"模组";
+     if(m.Groups[5].Value=="LOC_PLUGIN")return which+"无法核验本地化插件。请在一键诊断中选择完整的 Frosty 1.0.6.3 原包。";
+     if(m.Groups[5].Value=="LOC_DATA")return which+"本地化文本补丁格式异常，请核对模组原包。";
+     if(m.Groups[5].Value=="LOC_TARGET")return which+"无法合并游戏文本资源，请核对 BF1 语言资源与模组适用版本。";
+     if(m.Groups[5].Value=="LOC_MIX")return which+"同一语言库存在重复补丁或整库替换冲突，请拆分方案测试。";
      if(m.Groups[5].Value=="HANDLER")return which+"需要当前构建器未支持的资源处理器。请核对作者的插件要求。";
      return (m.Groups[4].Value=="OPEN"?"读取":"处理")+which+"时出错。请在「一键诊断」查看模组检查并复制摘要。";
    }

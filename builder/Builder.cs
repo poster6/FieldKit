@@ -73,6 +73,7 @@ class FieldKitBuilder : ILogger {
  internal sealed class HandlerRequired:Exception {}
  internal static string Detail(Exception e){
    for(;e!=null;e=e.InnerException){
+     if(e is LocalizationError loc)return loc.Code;
      if(e is HandlerRequired)return "HANDLER";
      if(e is OutOfMemoryException)return "MEMORY";
      if(e is EndOfStreamException)return "EOF";

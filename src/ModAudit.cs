@@ -19,6 +19,7 @@ sealed class ModAudit {
  readonly HashSet<int> previews=new HashSet<int>();
  readonly List<Tuple<long,int>> images=new List<Tuple<long,int>>();
  static readonly string[] kinds={"内嵌","EBX","RES","Chunk","Bundle"};
+ internal int Localized;
  int otherHandlers;
  Mod mod;
  internal bool Warning=>Error!=null||Handlers.Count>0||FailedImages>0||OddGuid>0;
@@ -43,6 +44,7 @@ sealed class ModAudit {
    if(index<0){References++;return;}
    if((flags&8)!=0)Added++;
    if(handler==0)return;
+   if(kind==1&&handler==LocalizationPin.Handler){Localized++;return;}
    if(kind==3&&handler==0xBD9BFB65u){Legacy++;return;}
    string key=kinds[kind]+" 0x"+handler.ToString("X8");
    if(Handlers.TryGetValue(key,out int n))Handlers[key]=n+1;
@@ -80,7 +82,6 @@ sealed class ModAudit {
          return Probe.Reason(Error)+"。请核对文件位置与读取状态。";
        return "无法完整检查，请核对本地文件及作者原包。";
      }
-     if(Handlers.ContainsKey(Localization))return "该包需要 FsLocalizationPlugin 处理游戏界面文本，当前 FK 构建器尚未接入。请暂时停用该包，或用带此插件的原版寒霜管理器单独验证。";
      if(Handlers.Count>0)return "发现当前构建器未支持的处理器标记。请向作者核对插件依赖，或暂时取消勾选该包。";
      if(OddGuid>0)return "分块标识异常，请核对原包。";
      if(FailedImages>0)return "预览图解码异常，可能影响寒霜读包，请核对原包。";
@@ -96,7 +97,7 @@ sealed class ModAudit {
    s.Append("  新增 "+Added+"  引用 "+References+"  Legacy "+Legacy+"  异常 GUID "+OddGuid);
    s.Append("  预览 "+images.Count+"（失败 "+FailedImages+"，跳过 "+Skipped+"）");
    if(Handlers.Count>0)s.Append((local?"\n":"  ")+"未支持标记 "+string.Join("、",Handlers.Select(x=>x.Key+" × "+x.Value)));
-   if(Handlers.ContainsKey(Localization))s.Append("  FsUITextDatabase / FsLocalizationPlugin");
+   if(Localized>0)s.Append((local?"\n":"  ")+"本地化 "+Localization+" × "+Localized+"  FsUITextDatabase / FsLocalizationPlugin");
    if(otherHandlers>0)s.Append("  其余标记 "+otherHandlers+" 项");
    return s.ToString();
  }

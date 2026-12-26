@@ -64,9 +64,10 @@ partial class App {
      string file=dialog.FileName;
      try{
        writing=true;Lock(true);note.Text="正在核对组件…";
-       await Task.Run(()=>BuildTools.Remember(file));
+       bool localization=lib.Active.Any(m=>m.NeedsLocalization);
+       await Task.Run(()=>BuildTools.Remember(file,localization));
        note.Text="验证通过，已在本机记住位置。请保留源文件。";
-     }catch(Exception ex){note.Text="未采用所选文件，之前的设置保留。";MessageBox.Show(win,ex.Message+"\n可改选已安装的 FrostyModManager.exe。","FieldKit · 未通过校验");return;}
+     }catch(Exception ex){note.Text="未采用所选文件，之前的设置保留。";MessageBox.Show(win,ex.Message+"\n请使用 Frosty 1.0.6.3 完整原包，或选择含所需插件的原管理器。","FieldKit · 未通过校验");return;}
      finally{writing=false;Lock(false);}
      await Load();
    }
@@ -161,9 +162,12 @@ partial class App {
        Add(target,Para(m.Summary(true),12),0,0,2);
        if(m.Warning)Add(target,Para(m.Advice,13,"904310"),0,0,3);
      }
+     int localized=scan.Mods.Sum(m=>m.Localized);
+     if(localized>0)Add(panel,Para("本地化文本 "+localized+" 项 · "+(scan.Frost?.Localization==true&&scan.Frost.Path!=null?
+       "已找到匹配的 FsLocalizationPlugin，部署时按启用顺序合并。":"请在「寒霜构建组件」中核验含 FsLocalizationPlugin 的完整原包。"),13),0,0,5);
      if(scan.Manual!=null)Detail(panel,scan.Manual);
-     var ordered=scan.Mods.OrderByDescending(x=>x.Warning).ThenByDescending(x=>Store.Same(x.LocalName,scan.BuildFile)).ToArray();
-     int shown=ordered.Length==1?1:Math.Min(3,ordered.Count(x=>x.Warning||Store.Same(x.LocalName,scan.BuildFile)));
+     var ordered=scan.Mods.OrderByDescending(x=>x.Warning).ThenByDescending(x=>Store.Same(x.LocalName,scan.BuildFile)).ThenByDescending(x=>x.Localized>0).ToArray();
+     int shown=ordered.Length==1?1:Math.Min(3,ordered.Count(x=>x.Warning||x.Localized>0||Store.Same(x.LocalName,scan.BuildFile)));
      foreach(var m in ordered.Take(shown))Detail(panel,m);
      if(ordered.Length>shown){
        var more=new StackPanel();
@@ -255,10 +259,10 @@ partial class App {
      try{
        Lock(true);content.Children.Clear();scroll.ScrollToTop();status.Text="检查文件读取、已知版本和本机寒霜组件…";
        string game=lib.Game,dir=lib.Dir,zip=botZip,extra=searchFolder,incident=lastIncident;
-       bool legacy=classic;int total=lib.Mods.Count,count=lib.Active.Count(),invalid=lib.Mods.Count(m=>m.Issue!="");
+       bool legacy=classic,localization=lib.Active.Any(m=>m.NeedsLocalization);int total=lib.Mods.Count,count=lib.Active.Count(),invalid=lib.Mods.Count(m=>m.Issue!="");
        var files=lib.Active.Select(m=>m.File).ToArray();var failure=lastBuild;
        scan=null;note.Text="报告不含完整路径、账号、配置内容或模组名称。";
-       var result=await Task.Run(()=>Checkup.Scan(game,dir,zip,legacy,extra,total,count,invalid,incident));
+       var result=await Task.Run(()=>Checkup.Scan(game,dir,zip,legacy,extra,total,count,invalid,incident,localization));
        if(closed)return;
        status.Text="正在检查 "+files.Length+" 个启用包的索引、预览图与处理器…";
        using(var phase=CancellationTokenSource.CreateLinkedTokenSource(cts.Token)){
