@@ -203,6 +203,7 @@ partial class App {
      return BotSession.Dispatch(lib,plan,folder,panel,mods,SessionProfile.State,BotSession.Call,progress);
     });
     if(!panel)lastIncident=null;
+    if(build)lastBuild=null;
     submitted=!panel;Maintenance.Log(lib,panel?"offline.console":"offline.request");Render(true);
    }catch(Exception ex){w.IsEnabled=true;Error(ex);result="操作未完成，请查看提示并重新检查。";}
    finally{w.IsEnabled=true;deploying=false;if(result!=null)ShowBots(result);}

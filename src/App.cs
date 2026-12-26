@@ -21,8 +21,8 @@ using static System.Windows.VerticalAlignment;
 [assembly:AssemblyDescription("第一作者 GPT-6.3 Astra ｜ 联合作者 开个玩啸 ｜ 战地 1 离线模组管理器")]
 [assembly:AssemblyCopyright("第一作者 GPT-6.3 Astra · 联合作者 开个玩啸")]
 [assembly:AssemblyVersion("0.6.6.0")]
-[assembly:AssemblyFileVersion("0.6.6.2")]
-[assembly:AssemblyInformationalVersion("0.6.6-test2")]
+[assembly:AssemblyFileVersion("0.6.6.3")]
+[assembly:AssemblyInformationalVersion("0.6.6-test3")]
 namespace FieldKit {
 partial class App {
  Store lib;
@@ -41,6 +41,13 @@ partial class App {
  void Error(Exception ex){Maintenance.Log(lib,"operation",ex);
    var code=Incidents.Classify(ex);
    string text=ex.Message;
+   if(ex is BuildFailure failure){
+     lastBuild=failure;lastIncident=code;
+     if(failure.FileName!=null)text+="\n"+failure.FileName;
+     if(MessageBox.Show(w,text+"\n\n现在打开「一键诊断」？","FieldKit · 部署未完成",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.Yes)==MessageBoxResult.Yes)
+       w.Dispatcher.BeginInvoke(new Action(()=>{if(w.IsVisible)Diagnostics();}));
+     return;
+   }
    if(code!="IO"){
      lastIncident=code;
      var tip=Incidents.Tip(code);
@@ -111,7 +118,7 @@ partial class App {
   Click("Backups",()=>{menu.PlacementTarget=Btn("Backups");menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;menu.IsOpen=true;});
   menu.Items.Add(new Separator());
   option("关于 FieldKit",()=>MessageBox.Show(w,
-    "FieldKit  0.6.6-test2\n战地 1 离线模组管理器\n\n第一作者　GPT-6.3 Astra\n联合作者　开个玩啸（B 站）\n\n特别致谢\nbili_19547018715（UID 519603070） · MSK 离线人机\n林-hanhan（UID 456388089） · BF1BOT AI Patch 与参数控制台\n感谢两位作者持续维护战地 1 的离线玩法。\n\n玩家自制，非官方工具。仅供离线使用。\ngithub.com/poster6/FieldKit",
+    "FieldKit  0.6.6-test3\n战地 1 离线模组管理器\n\n第一作者　GPT-6.3 Astra\n联合作者　开个玩啸（B 站）\n\n特别致谢\nbili_19547018715（UID 519603070） · MSK 离线人机\n林-hanhan（UID 456388089） · BF1BOT AI Patch 与参数控制台\n感谢两位作者持续维护战地 1 的离线玩法。\n\n玩家自制，非官方工具。仅供离线使用。\ngithub.com/poster6/FieldKit",
     "关于 FieldKit",MessageBoxButton.OK,MessageBoxImage.Information));
   Click("Locate",()=>Explore(Path.Combine(lib.Dir,selected.File),true));
   Btn("TrashMod").Foreground=B("BA4D20");
@@ -150,7 +157,7 @@ partial class App {
    if(!Discard())return;
    var guide=new SetupGuide(w,lib.Game,LibraryHub.Live);
    if(!guide.Run())return;
-   scanNumber++;lastIncident=null;botZip=null;classic=false;searchFolder=null;botMods=null;
+   scanNumber++;lastIncident=null;lastBuild=null;botZip=null;classic=false;searchFolder=null;botMods=null;
    Choose(null);catalog=new Catalog();active=null;onlineTab=0;
    Page(guide.NewGame?4:0);
    Info("已保存配置。核对启用项与顺序后即可部署。");
@@ -189,7 +196,7 @@ partial class App {
    if(d.ShowDialog(w)!=true)return;
    var t=new StringBuilder();
    t.AppendLine("FieldKit  /  "+lib.Current+"    "+DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
-   t.AppendLine("FieldKit 0.6.6-test2    第一作者 GPT-6.3 Astra    联合作者 开个玩啸");
+   t.AppendLine("FieldKit 0.6.6-test3    第一作者 GPT-6.3 Astra    联合作者 开个玩啸");
    t.AppendLine(lib.Built()+"    启用 "+lib.Active.Count()+"    资源冲突 "+lib.Conflicts+" 对");
    t.AppendLine("依据启用包的资源名称和摘要比较。清单一致只代表文件名、顺序和版本相符。");
    foreach(Mod m in lib.Mods.OrderByDescending(x=>x.On)){

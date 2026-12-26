@@ -14,6 +14,33 @@ sealed class Checkup {
  internal bool HasSolo,CanLocate;
  internal GameFiles Layout;
  internal GameFiles.Result Deep;
+ internal readonly List<ModAudit> Mods=new List<ModAudit>();
+ internal ModAudit Manual;
+ internal string BuildTrace,BuildFile,BuildHint;
+ internal bool OrderChanged,Stopped;
+ internal int EnabledCount;
+ internal string ModStatus=>Last=="CRC"?"检测到 CRC，已停止继续读取":(Stopped?"已停止 · ":"")+"已检查 "+Mods.Count+" / "+EnabledCount+" 个启用包，"+Mods.Count(m=>m.Warning)+" 个需核对";
+ internal void InspectMods(string dir,string[] files,BuildFailure failure,System.Threading.CancellationToken token){
+   EnabledCount=files.Length;
+   if(failure!=null){
+     OrderChanged=!failure.SameOrder(files);
+     BuildTrace=failure.Trace+(OrderChanged?"（启用项或顺序已变，编号对应上次部署）":"");
+     BuildFile=failure.FileName;
+     BuildHint=failure.Message;
+     if(Last!="CRC"&&failure.Phase=="MODS")Steps.Insert(0,"请复制本次诊断摘要反馈。上次构建的编号按当时的启用顺序记录。");
+   }
+   if(Last=="CRC")return;
+   try{
+     foreach(string file in files){
+       token.ThrowIfCancellationRequested();
+       var m=ModAudit.Inspect(Path.Combine(dir,file),Mods.Count+1,token);
+       Mods.Add(m);
+       if(m.Error=="CRC"){Last="CRC";Steps.Insert(0,Probe.Advice("CRC"));return;}
+     }
+   }catch(OperationCanceledException){Stopped=true;}
+   if(Stopped)Steps.Insert(0,"启用包检查未完成，可点「重新检查」重试。");
+   else if(Mods.Any(x=>x.Warning))Steps.Insert(0,"请先核对「模组检查」标出的项目。可取消勾选相关模组后，再部署其余模组。");
+ }
  internal string ScanTime=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
  internal int Problems=>Rows.Count(p=>!p.Good);
  internal static Checkup Scan(string game,string mods,string selected,bool classic,string extra,int total,int active,int invalid,string last){
@@ -72,7 +99,7 @@ sealed class Checkup {
    c.Versions="当前识别    MSK "+(c.MSK??"待确认")+"    /    单人 AI "+PatchEvidence.Installed(ai,dir);
    c.Expected="支持组合    "+PatchEvidence.Expected(kit);
    c.Source=c.Source??"已跳过控制台扫描";
-   c.Summary="本地模组 "+total+"    /    已启用 "+active+"    /    待检查 "+invalid;
+   c.Summary="本地模组 "+total+"    /    已启用 "+active+"    /    列表读取异常 "+invalid;
    var issues=c.Rows.Where(x=>!x.Good).Select(x=>x.Code).Distinct().ToList();
    if(crc){c.Layout=null;c.Last="CRC";c.Steps.Add(Probe.Advice("CRC"));}
    if(!crc&&last!=null&&last!="IO"&&!issues.Contains(last))c.Steps.Add("上次操作提示  "+Incidents.Tip(last));
@@ -96,8 +123,14 @@ sealed class Checkup {
    return c;
  }
  internal string Report(){
-   var sb=new StringBuilder("FieldKit 0.6.6-test2  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
+   var sb=new StringBuilder("FieldKit 0.6.6-test3  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
    sb.AppendLine(Summary).AppendLine(Versions).AppendLine(Expected).AppendLine(Source).AppendLine(AuthorHint);
+   if(BuildTrace!=null)sb.AppendLine("上次构建  "+BuildTrace);
+   sb.AppendLine("模组检查  "+ModStatus);
+   foreach(var m in Mods.OrderByDescending(x=>x.Warning).ThenByDescending(x=>Store.Same(x.LocalName,BuildFile)).Take(60))
+     sb.AppendLine(m.Summary());
+   if(Mods.Count>60)sb.AppendLine("仅列出 60 项，需核对项优先。");
+   if(Manual!=null)sb.AppendLine(Manual.Summary());
    if(CompareResult!=null)sb.AppendLine("原包比对  "+CompareResult);
    if(Layout!=null)sb.AppendLine(Layout.Summary).AppendLine(Layout.Advice);
    if(Deep!=null)sb.AppendLine("资源可读性  "+Deep.Summary);

@@ -11,6 +11,7 @@ using Microsoft.Win32;
 namespace FieldKit {
 partial class App {
  string lastIncident;
+ BuildFailure lastBuild;
  void Diagnostics(){
    if(busy||deploying){MessageBox.Show(w,"请先完成当前操作，或停止查新。");return;}
    var win=new Window{Owner=w,Width=Math.Min(916,SystemParameters.WorkArea.Width-26),Height=Math.Min(770,SystemParameters.WorkArea.Height-36),
@@ -133,9 +134,51 @@ partial class App {
      }catch(Exception){if(!closed)text.Text="未完成核对。保留本地组合，可从作者动态查看原文。";}
      finally{if(!closed)Lock(false);}
    }
+   async Task SingleMod(){
+     if(working||scan.Last=="CRC")return;
+     var picker=new OpenFileDialog{Title="只读检查一个模组，不导入或启用",Filter="战地 1 模组|*.fbmod",InitialDirectory=lib.Dir};
+     if(picker.ShowDialog(win)!=true)return;
+     string path=picker.FileName;
+     try{
+       Lock(true);note.Text="正在读取所选模组的索引与预览图…";
+       var item=await Task.Run(()=>ModAudit.Inspect(path,0,cts.Token));
+       if(closed)return;
+       scan.Manual=item;
+       if(item.Error=="CRC"){lastIncident=scan.Last="CRC";scan.Steps.Insert(0,Probe.Advice("CRC"));}
+       content.Children.Clear();scroll.ScrollToTop();Draw();
+       note.Text="手选包已加入摘要。重新检查会清除手选结果。";
+     }catch(OperationCanceledException){}
+     catch(Exception){if(!closed)note.Text="手选包未加入摘要，请确认文件在本机且可读。";}
+     finally{if(!closed)Lock(false);}
+   }
+   void DrawMods(){
+     var panel=Section("模组检查   /   "+scan.ModStatus);
+     if(scan.BuildTrace!=null)Add(panel,Para("上次构建失败  ·  "+scan.BuildHint+
+       (scan.BuildFile==null?"":"\n当时处理的文件  "+scan.BuildFile)+
+       (scan.OrderChanged?"\n启用项或顺序已变，当前编号可能不同。":""),13,"904310",true),0,0,6);
+     void Detail(StackPanel target,ModAudit m){
+       Add(target,Para(m.Number+"    "+m.LocalName,13,m.Warning?"904310":"23473F",true),0,0,9);
+       Add(target,Para(m.Summary(true),12),0,0,2);
+       if(m.Warning)Add(target,Para(m.Advice,13,"904310"),0,0,3);
+     }
+     if(scan.Manual!=null)Detail(panel,scan.Manual);
+     var ordered=scan.Mods.OrderByDescending(x=>x.Warning).ThenByDescending(x=>Store.Same(x.LocalName,scan.BuildFile)).ToArray();
+     int shown=ordered.Length==1?1:Math.Min(3,ordered.Count(x=>x.Warning||Store.Same(x.LocalName,scan.BuildFile)));
+     foreach(var m in ordered.Take(shown))Detail(panel,m);
+     if(ordered.Length>shown){
+       var more=new StackPanel();
+       var expand=new Expander{Header="查看其余 "+(ordered.Length-shown)+" 项（文件名仅本机可见）",Content=more,Foreground=B("39574F")};
+       expand.Expanded+=(s,e)=>{if(more.Children.Count==0)foreach(var m in ordered.Skip(shown))Detail(more,m);};
+       Add(panel,expand,0,0,8);
+     }
+     Add(panel,Para("按当前启用顺序编号。只读检查索引、预览图和处理器标记，未验证全部资源或游戏内效果。",12),0,0,8);
+     if(scan.Last!="CRC")ButtonOn(Actions(panel),"另选 .fbmod 检查",()=>_=SingleMod());
+   }
    void Draw(){
      status.Text=scan.ScanTime+"    ·    "+scan.Summary+"    ·    本地只读检查";
-     var todo=Section(scan.Steps.Count==0?"已完成本地检查":"下一步",scan.Steps.Count==0?"已检查的项目未发现读取异常。未验证所有游戏资源或实际对局。":null);
+     bool first=scan.Last!="CRC"&&(scan.BuildTrace!=null||scan.Manual!=null||scan.Mods.Any(m=>m.Warning));
+     if(first)DrawMods();
+     var todo=Section(scan.Steps.Count==0?"已完成基础检查":"下一步",scan.Steps.Count==0?"基础检查未发现读取异常。请另看模组检查结果。":null);
      Add(todo,Para(scan.Versions+"\n"+scan.Expected+"\n"+scan.Source),0,0,6);
      int i=0;
      foreach(string step in scan.Steps.Distinct())Add(todo,Para((++i)+"   "+step,13,"904310"),0,0,5);
@@ -149,12 +192,13 @@ partial class App {
      ButtonOn(ops,"离线人机",()=>Leave(()=>Page(4)));
      if(scan.Last!="CRC"&&scan.CanLocate)
        ButtonOn(ops,"指定查找目录",()=>Leave(()=>{Page(4);PickSearch();}));
-     if(lastIncident!=null)ButtonOn(ops,"清除上次操作提示",()=>{lastIncident=null;_=Load();});
+     if(lastIncident!=null||lastBuild!=null)ButtonOn(ops,"清除上次操作提示",()=>{lastIncident=null;lastBuild=null;_=Load();});
      if(scan.Last=="CRC"||scan.Rows.Any(x=>x.Code=="CRC")){
        ButtonOn(ops,"Steam 验证说明",()=>Site("https://help.steampowered.com/zh-cn/faqs/view/0C48-FCBD-DA71-93EB"));
        ButtonOn(ops,"EA 修复说明",()=>Site("https://help.ea.com/zh/articles/orders-and-rewards/ea-app-game-download-installation-loading-not-working/"));
      }
      if(scan.Rows.Any(x=>x.Code=="DENIED"))ButtonOn(ops,"Windows 保护历史",()=>Site("windowsdefender://history/"));
+     if(!first)DrawMods();
      if(scan.Layout!=null){
        var layout=scan.Layout;
        var files=Section("游戏目录检查",layout.Summary);
@@ -212,9 +256,18 @@ partial class App {
        Lock(true);content.Children.Clear();scroll.ScrollToTop();status.Text="检查文件读取、已知版本和本机寒霜组件…";
        string game=lib.Game,dir=lib.Dir,zip=botZip,extra=searchFolder,incident=lastIncident;
        bool legacy=classic;int total=lib.Mods.Count,count=lib.Active.Count(),invalid=lib.Mods.Count(m=>m.Issue!="");
-       scan=null;
+       var files=lib.Active.Select(m=>m.File).ToArray();var failure=lastBuild;
+       scan=null;note.Text="报告不含完整路径、账号、配置内容或模组名称。";
        var result=await Task.Run(()=>Checkup.Scan(game,dir,zip,legacy,extra,total,count,invalid,incident));
        if(closed)return;
+       status.Text="正在检查 "+files.Length+" 个启用包的索引、预览图与处理器…";
+       using(var phase=CancellationTokenSource.CreateLinkedTokenSource(cts.Token)){
+         deep=phase;abort.Visibility=Visibility.Visible;
+         try{await Task.Run(()=>result.InspectMods(dir,files,failure,phase.Token));}
+         finally{deep=null;abort.Visibility=Visibility.Collapsed;}
+       }
+       if(closed)return;
+       if(result.Last=="CRC")lastIncident="CRC";
        int blocked=lib.Active.Count(m=>m.Issue!=""),v4=lib.Active.Count(m=>m.Format==4&&m.Issue!="");
        if(result.Last!="CRC"&&blocked>0)result.Steps.Insert(0,"已启用的模组中有 "+blocked+" 个无法部署。"+(v4>0?"其中 "+v4+" 个 v4 单文件包未通过结构检查。":"")+"请在「本地模组 → 待检查」查看并取消勾选，无需删除文件。");
        scan=result;Draw();

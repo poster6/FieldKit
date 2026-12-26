@@ -37,9 +37,11 @@ class Mod {
    if(Name.Contains("贴图")||Name.Contains("屏幕")||Name.Contains("缩放")||Name.Contains("机瞄"))Category="视觉";
    if(Name.Contains("载具"))Category="载具";
  }
- public static Mod Read(string file){
+ public static Mod Read(string file)=>ReadCore(file,null);
+ internal static Mod ReadCore(string file,ModAudit audit){
    var m=new Mod(file);
    try{
+    if(audit!=null)Probe.Attributes(file);
     Store.Regular(file);
     using(var fs=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read))
     using(var r=new BinaryReader(fs)){
@@ -61,11 +63,18 @@ class Mod {
      // FrostyMod always accesses the icon and four screenshot slots.
      if(total<5||fs.Position>offset)throw new InvalidDataException("缺少图标或截图资源槽，请检查包头与资源表。");
      for(int i=0;i<total;i++){
+       if(audit!=null&&(i&255)==0)audit.Token.ThrowIfCancellationRequested();
        int kind=r.ReadByte(),index=r.ReadInt32();
        if(kind>4||index < -1||index>=blobs)throw new InvalidDataException("不支持的资源索引");
        if(i<5&&kind!=0)throw new InvalidDataException("预览资源槽与包头不匹配。");
        string name=Str(r),hash="";
-       if(index!=-1){hash=BitConverter.ToString(r.ReadBytes(20));fs.Position+=13;Str(r);}
+       byte flags=0;uint handler=0;
+       if(index!=-1){
+         var digest=r.ReadBytes(20);
+         if(audit==null)hash=BitConverter.ToString(digest);
+         r.ReadInt64();flags=r.ReadByte();handler=r.ReadUInt32();Str(r);
+       }
+       audit?.Resource(i,kind,index,name,flags,handler);
        int n=Count(r,1000000);fs.Position+=4L*n;
        if(kind==2){fs.Position+=12;int n2=Count(r,16777216);fs.Position+=n2;}
        if(kind==3)fs.Position+=24;
@@ -76,12 +85,17 @@ class Mod {
      if(fs.Position!=offset)throw new InvalidDataException("未知资源表");
      long payload=fs.Length-offset-16L*blobs;
      for(int i=0;i<blobs;i++){
+       if(audit!=null&&(i&255)==0)audit.Token.ThrowIfCancellationRequested();
        long start=r.ReadInt64(),size=r.ReadInt64();
        if(start<0||size<0||size>int.MaxValue||start>payload||size>payload-start)throw new InvalidDataException("资源数据截断或大小超出读取范围。");
+       audit?.Blob(i,fs.Length-payload+start,(int)size);
      }
-     fs.Position=0;m.Digest=Store.Fingerprint(fs);
+     if(audit==null){fs.Position=0;m.Digest=Store.Fingerprint(fs);}
+     else audit.Previews(r,blobs);
     }
-   }catch(Exception e){
+   }catch(OperationCanceledException){throw;}
+   catch(Exception e){
+     audit?.Failed(e);
      string reason=e is EndOfStreamException?"文件不完整或元数据被截断。":e.Message;
      m.Issue="未解析 · "+(m.Format>0?"Frosty v"+m.Format+" · ":"")+reason;
      m.Assets.Clear();

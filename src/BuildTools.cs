@@ -28,7 +28,7 @@ static partial class BuildTools {
    string tmp=Cached+"."+Guid.NewGuid().ToString("N");
    try{
     using(var client=new HttpClient{Timeout=TimeSpan.FromMinutes(8)}){
-     client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.6-test2");
+     client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.6-test3");
      client.MaxResponseContentBufferSize=83316582;
      var bytes=client.GetByteArrayAsync(Url).GetAwaiter().GetResult();
      using(var data=new MemoryStream(bytes))Verify(data);
@@ -88,7 +88,7 @@ static partial class BuildTools {
       }
       proc.WaitForExit();
       string msg=err.GetAwaiter().GetResult();
-      if(proc.ExitCode!=0)throw new IOException(Incidents.BuildMessage(msg));
+      if(proc.ExitCode!=0)throw new BuildFailure(msg,request);
     }
     if(!warm&&File.Exists(index))try{
      if(File.Exists(cache))File.Delete(cache);

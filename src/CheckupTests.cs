@@ -10,17 +10,17 @@ namespace FieldKit {
 partial class App {
  // Independent, small parser fixtures. No game assets and no deployment.
  static void FormatCases(string root,Action<bool,string> test){
-   string Fixture(int format,string link,byte marker){
+   string Fixture(int format,string link,byte marker,bool localized=false){
      string path=Path.Combine(root,"resources-"+format+"-"+marker+".fbmod");
      var png=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
      var blobs=new[]{png,png,new byte[]{marker},new byte[]{3}};
      using(var s=File.Create(path))using(var w=new BinaryWriter(s)){
        void Text(string value){w.Write(System.Text.Encoding.UTF8.GetBytes(value));w.Write((byte)0);}
-       void Slot(byte type,int index,string name){
+       void Slot(byte type,int index,string name,uint handler=0){
          w.Write(type);w.Write(index);Text(name);
          if(index>=0){
            using(var sha=System.Security.Cryptography.SHA1.Create())w.Write(sha.ComputeHash(blobs[index]));
-           w.Write(blobs[index].LongLength);w.Write((byte)0);w.Write(0);Text("");
+           w.Write(blobs[index].LongLength);w.Write((byte)0);w.Write(handler);Text("");
          }
          w.Write(type==2?1:0);if(type==2)w.Write(77);
        }
@@ -28,12 +28,16 @@ partial class App {
        w.Write((byte)3);w.Write(new byte[]{98,102,49});w.Write(1386013);
        Text("测试资源");Text("QA");Text("Other");Text("1.2");Text("版本无关");
        if(format==5)Text(link);
-       w.Write(9);Slot(0,0,"Icon");Slot(0,1,"Screenshot0");
+       w.Write(localized?7:9);Slot(0,0,"Icon");Slot(0,1,"Screenshot0");
        for(int i=1;i<=3;i++)Slot(0,-1,"Screenshot"+i);
+       if(localized){
+         Slot(1,2,"qa/en",0xDECFF314);Slot(1,3,"qa/zh",0xDECFF314);
+       }else{
        Slot(1,-1,"reference");Slot(2,2,"qa/texture");
        w.Write(0x5C4954A6);w.Write(9L);w.Write(16);w.Write(new byte[16]);
        Slot(3,3,"00000000-0000-0000-0000-000000000001");w.Write(new byte[24]);
        Slot(4,-1,"bundle");Text("qa/bundle");w.Write(1);
+       }
        long data=s.Position;
        long offset=0;
        foreach(var blob in blobs){w.Write(offset);w.Write(blob.LongLength);offset+=blob.LongLength;}
@@ -58,6 +62,40 @@ partial class App {
    File.WriteAllBytes(Path.Combine(root,"invalid-offset.fbmod"),bad);
    var parsed=Mod.Read(Path.Combine(root,"invalid-offset.fbmod"));
    test(parsed.Issue!=""&&parsed.Digest==""&&parsed.Assets.Count==0&&Store.Sha(path)==hash,"v4 blob out of bounds rejected; input preserved");
+   var local=Fixture(5,"",7,true);
+   var token=System.Threading.CancellationToken.None;
+   var normal=ModAudit.Inspect(path,1,token);
+   test(!normal.Warning&&normal.Counts.SequenceEqual(new[]{5,1,1,1,1})&&normal.References==1&&normal.Blocks==4&&normal.Summary().Contains("预览 2"),"v4 audit aligns with library and decodes previews");
+   var special=ModAudit.Inspect(local,2,token);
+   test(special.Handlers[ModAudit.Localization]==2&&special.Warning&&special.Advice.Contains("FsLocalizationPlugin"),"two FsUITextDatabase handler flags");
+   test(ModAudit.Inspect(Path.Combine(root,"invalid-offset.fbmod"),1,token).Error!=null,"invalid offset flagged by diagnostics");
+   var invalid=File.ReadAllBytes(path);
+   invalid[index+4*16]=0;
+   var broken=Path.Combine(root,"corrupt-preview.fbmod");File.WriteAllBytes(broken,invalid);
+   var image=ModAudit.Inspect(broken,1,token);
+   test(image.FailedImages==1&&image.Error==null&&image.Warning,"invalid preview warning");
+   var legacy=new ModAudit();
+   legacy.Resource(6,3,1,Guid.Empty.ToString(),8,0xBD9BFB65);
+   test(legacy.Legacy==1&&legacy.Added==1&&!legacy.Warning,"supported legacy chunk not misclassified");
+   legacy.Resource(7,3,2,"invalid",0,0xDEADBEEF);
+   test(legacy.OddGuid==1&&legacy.Handlers.ContainsKey("Chunk 0xDEADBEEF"),"chunk and handler flags");
+   var req=new[]{root,root,root,Path.GetFileName(path),Path.GetFileName(local)};
+   var failure=new BuildFailure("private-api-value\nFK_IO IO MODS 2 RESOURCES HANDLER\r\n",req);
+   var result=new Checkup();
+   result.InspectMods(root,req.Skip(3).ToArray(),failure,token);
+   test(result.BuildFile==Path.GetFileName(local)&&!result.OrderChanged&&failure.Trace.Contains("#02")&&failure.Message.Contains("资源处理器"),"builder failure matched to corresponding mod");
+   result.Manual=ModAudit.Inspect(broken,0,token);
+   var report=result.Report();
+   test(report.Contains("MODS / IO / #02 / RESOURCES / HANDLER")&&report.Contains("EBX 0xDECFF314 × 2")&&report.Contains("手选包")&&!report.Contains(root)&&!report.Contains("private-api-value")&&!report.Contains(".fbmod")&&!report.Contains("qa/en"),"redacted handler detail and manual result");
+   var switched=new Checkup();
+   switched.InspectMods(root,new[]{"absent.fbmod"},failure,token);
+   test(switched.OrderChanged&&switched.Mods.Single().Error=="MISSING"&&switched.Report().Contains("顺序已变"),"missing mod and changed order");
+   var stop=new Checkup();
+   stop.InspectMods(root,req.Skip(3).ToArray(),null,new System.Threading.CancellationToken(true));
+   test(stop.Stopped&&stop.Mods.Count==0,"mod scan canceled");
+   var crc=new Checkup{Last="CRC"};crc.InspectMods(root,req.Skip(3).ToArray(),failure,token);
+   test(crc.Mods.Count==0&&crc.BuildTrace!=null,"CRC suppresses file reads");
+   test(Store.Sha(path)==hash&&Mod.Read(local).Issue=="","audit preserves originals and parsing behavior");
  }
  string diagCapture;
  bool diagPainted;
@@ -202,6 +240,12 @@ partial class App {
    Test(Checkup.Scan(game,db.Dir,null,false,null,0,0,0,"CRC").Steps.First().Contains("磁盘"),"CRC priority");
    var ui=new App(db);
    ui.lib.Game=game;
+   var fixture=Path.Combine(root,"resources-5-7.fbmod");
+   ui.lib.LinkedDir=root;
+   ui.lib.Mods.Clear();
+   ui.lib.Mods.Add(Mod.Read(fixture));ui.lib.Mods[0].On=true;ui.lib.Original=ui.lib.Spec();
+   ui.Render();
+   ui.lastBuild=new BuildFailure("FK_IO IO MODS 1 RESOURCES HANDLER",new[]{root,root,root}.Concat(ui.lib.Active.Select(x=>x.File)).ToArray());
 
    ui.w.WindowStartupLocation=WindowStartupLocation.Manual;ui.w.ShowActivated=false;ui.w.ShowInTaskbar=false;
    ui.w.Left=-4600;ui.w.Top=-2600;ui.w.Show();

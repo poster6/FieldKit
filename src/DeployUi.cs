@@ -47,10 +47,11 @@ partial class App {
     var current=lib;
     try{await Task.Run(()=>DeployPack.Run(current,msg=>w.Dispatcher.Invoke(()=>Info(msg))));}
     finally{w.IsEnabled=true;}
+    lastBuild=null;lastIncident=null;
     if(lib.Independent&&lib.Dirty){
      try{lib.Save(lib.Current);}catch(Exception ex){throw new IOException("资源已部署，保存独立方案时出错。"+ex.Message);}
     }
-    lastIncident=null;Maintenance.Log(lib,"deploy.ok");Render(true);
+    Maintenance.Log(lib,"deploy.ok");Render(true);
     Info("已部署到 ModData\\FieldKit  ·  切到「离线人机」即可检查启动环境。");
     var bot=File.Exists(Path.Combine(lib.Game,@"BF1BOT_Alpha_Solo\bf1bot.dll"));
     MessageBox.Show(w,"已生成 "+enabled.Length+" 个模组的资源。\n"+DeployPack.Target(lib)+

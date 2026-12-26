@@ -68,6 +68,25 @@ class FieldKitBuilder : ILogger {
  public void LogError(string s,params object[] args){Console.Error.WriteLine(s);}
  public void LogWarning(string s,params object[] args){Log(s,args);}
  internal static string Phase="INIT";
+ internal static int ModNumber;
+ internal static string Step="START";
+ internal sealed class HandlerRequired:Exception {}
+ internal static string Detail(Exception e){
+   for(;e!=null;e=e.InnerException){
+     if(e is HandlerRequired)return "HANDLER";
+     if(e is OutOfMemoryException)return "MEMORY";
+     if(e is EndOfStreamException)return "EOF";
+     if(e is InvalidDataException)return "INVALID";
+     if(e is FileFormatException)return "FORMAT";
+     if(e is NotSupportedException)return "UNSUPPORTED";
+     if(e is FormatException)return "FORMAT";
+     if(e is KeyNotFoundException)return "KEY";
+     if(e is NullReferenceException)return "NULL";
+     if(e is OverflowException)return "OVERFLOW";
+     if(e is ArgumentException)return "ARG";
+   }
+   return "OTHER";
+ }
  internal static string Failure(Exception e){
    for(;e!=null;e=e.InnerException){
      if(e is UnauthorizedAccessException)return "DENIED";
@@ -104,6 +123,9 @@ class FieldKitBuilder : ILogger {
      if(leaf=="Data"||Directory.Exists(from))Junction(Path.Combine(dest,leaf),from);
    }
    return 0;
-  }catch(Exception e){Console.Error.WriteLine("FK_IO "+Failure(e)+" "+Phase);return 1;}
+  }catch(Exception e){
+   Console.Error.WriteLine("FK_IO "+Failure(e)+" "+Phase+" "+ModNumber+" "+Step+" "+Detail(e));
+   return 1;
+  }
  }
 }

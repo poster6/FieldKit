@@ -91,8 +91,23 @@ sealed class Probe {
    catch(Exception e)when(Locations.Skip(e)){return FileError(e);}
  }
 }
+sealed class BuildFailure:IOException {
+ internal readonly string Code,Phase,Trace,FileName;
+ readonly string[] files;
+ internal bool SameOrder(IEnumerable<string> current)=>files.SequenceEqual(current,StringComparer.OrdinalIgnoreCase);
+ internal BuildFailure(string stderr,string[] request):base(Incidents.BuildMessage(stderr)){
+   files=request.Skip(3).ToArray();
+   var m=Incidents.BuildCode(stderr);
+   Code=m.Success?m.Groups[1].Value:"IO";Phase=m.Success?m.Groups[2].Value:"UNKNOWN";
+   int.TryParse(m.Groups[3].Value,out int order);
+   if(Phase=="MODS"&&order>0&&order<=files.Length)FileName=files[order-1];
+   Trace=Phase+" / "+Code+(FileName==null?"":" / #"+order.ToString("00"))+
+     (m.Groups[4].Success?" / "+m.Groups[4].Value+" / "+m.Groups[5].Value:"");
+ }
+}
 static class Incidents {
  internal static string Classify(Exception e){
+   if(e is BuildFailure build)return build.Code;
    var code=Probe.ErrorCode(e);
    if(code!="IO")return code;
    var message=e.Message;
@@ -104,11 +119,19 @@ static class Incidents {
    if(message.Contains("Frosty 1.0.6.3")||message.Contains("FrostyModManager.zip"))return "FROSTY";
    return "IO";
  }
+ internal static Match BuildCode(string stderr)=>Regex.Match(stderr.TrimEnd('\r','\n'),
+   @"(?m)^FK_IO (CRC|DENIED|SPACE|LOCK|IO) (INIT|INDEX|MODS|WRITE)(?: ([0-9]{1,7}) (START|OPEN|RESOURCES|MERGE|OUTPUT) (HANDLER|MEMORY|EOF|INVALID|FORMAT|UNSUPPORTED|KEY|NULL|OVERFLOW|ARG|OTHER))?\z");
  internal static string BuildMessage(string stderr){
-   var m=Regex.Match(stderr,@"(?m)^FK_IO (CRC|DENIED|SPACE|LOCK|IO) (INIT|INDEX|MODS|WRITE)\r?$");
+   var m=BuildCode(stderr);
    string code=m.Success?m.Groups[1].Value:Classify(new IOException(stderr));
    string phase=m.Success?m.Groups[2].Value:"";
    string where=phase=="INDEX"?"读取游戏资源和索引时（尚未加载模组）":phase=="MODS"?"处理模组时":phase=="WRITE"?"生成部署文件时":"构建时";
+   if(code=="IO"&&m.Groups[5].Value=="MEMORY")return where+"内存分配失败。请关闭占用较高的程序后重试。";
+   if(code=="IO"&&phase=="MODS"){
+     string which=int.TryParse(m.Groups[3].Value,out int n)&&n>0?"第 "+n+" 个模组":"模组";
+     if(m.Groups[5].Value=="HANDLER")return which+"需要当前构建器未支持的资源处理器。请核对作者的插件要求。";
+     return (m.Groups[4].Value=="OPEN"?"读取":"处理")+which+"时出错。请在「一键诊断」查看模组检查并复制摘要。";
+   }
    if(code=="IO"||code=="FROSTY")return where+"出错。请打开「一键诊断」检查游戏路径、寒霜组件和模组适配。如仍失败，请附诊断摘要反馈。";
    return where+"遇到"+Probe.Reason(code)+"。\n"+Probe.Advice(code);
  }

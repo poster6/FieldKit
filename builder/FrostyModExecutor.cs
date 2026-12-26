@@ -192,7 +192,7 @@ namespace Frosty.ModSupport
         private AssetManager am;
         private ILogger logger;
 
-        private static ICustomActionHandler UnsupportedHandler() { throw new InvalidDataException("该模组要求第三方处理插件，无法自动部署。"); }
+        private static ICustomActionHandler UnsupportedHandler() { throw new FieldKitBuilder.HandlerRequired(); }
         private List<string> addedSuperBundles = new List<string>();
 
         private ConcurrentDictionary<int, ModBundleInfo> modifiedBundles = new ConcurrentDictionary<int, ModBundleInfo>();
@@ -723,6 +723,8 @@ namespace Frosty.ModSupport
                 List<FrostyMod> modList = new List<FrostyMod>();
                 foreach (string path in modPaths)
                 {
+                    FieldKitBuilder.Step = "OPEN";
+                    FieldKitBuilder.ModNumber = modList.Count + 1;
                     FileInfo fi = new FileInfo(Path.Combine(rootPath, path));
 
                     if (!fi.Extension.Equals(".fbmod", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
@@ -733,6 +735,8 @@ namespace Frosty.ModSupport
                 int currentMod = 0;
                 foreach (FrostyMod mod in modList)
                 {
+                    FieldKitBuilder.Step = "RESOURCES";
+                    FieldKitBuilder.ModNumber = currentMod + 1;
                     Logger.Log($"Loading Mods ({mod.ModDetails?.Title ?? mod.Filename.Replace(".fbmod", "")})");
                     if (mod.NewFormat)
                     {
@@ -745,6 +749,8 @@ namespace Frosty.ModSupport
                     ReportProgress(currentMod++, modList.Count);
                 }
 
+                FieldKitBuilder.ModNumber = 0;
+                FieldKitBuilder.Step = "MERGE";
                 Logger.Log("Applying Handlers");
                 App.Logger.Log("Applying Handlers");
 
@@ -776,6 +782,7 @@ namespace Frosty.ModSupport
                 List<SymLinkStruct> cmdArgs = new List<SymLinkStruct>();
                 fs.ResetManifest();
                         FieldKitBuilder.Phase = "WRITE";
+                        FieldKitBuilder.Step = "OUTPUT";
                         Logger.Log("Creating ModData");
 
                         // create mod path
