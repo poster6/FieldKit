@@ -7,15 +7,29 @@ using System.Text.RegularExpressions;
 namespace FieldKit {
 // Identification only. Never use a matching DLL or a version label as authority to install.
 internal static class PatchEvidence {
+ // The AI DLL identifies a local installation. It does not authorize a ZIP or console.
+ internal static BotKit Classify(Probe dll,BotKit basis,bool external=false){
+   var actual=BotKit.ByAI(dll.Hash);
+   if(dll.Good){
+     if(actual==null){dll.Code="VERSION";dll.Detail=Probe.Reason(dll.Code);}
+     else if(external&&actual!=BotKit.Dev82){
+       dll.Code="VERSION";dll.Detail=actual.Display+" 与 exFAT 的 0.8.2 控制台不匹配";
+     }else if(basis!=null&&!actual.SameBase(basis)){
+       dll.Code="VERSION";dll.Detail=actual.Display+" 与当前 MSK 不配套";
+     }else dll.Detail=actual.Display;
+   }
+   return actual;
+ }
  internal static string Installed(Probe dll,string state){
    if(dll==null)return state=="MISSING"?"尚未创建单人目录":state=="OK"?"未检查":"单人目录"+Probe.Reason(state);
    if(dll.Hash==null)return "dinput8.dll "+Probe.Reason(dll.Code);
-   var actual=BotKit.All.FirstOrDefault(k=>k.Ai==dll.Hash);
+   var actual=BotKit.ByAI(dll.Hash);
    if(actual!=null)return actual.Display+(dll.Good?"":"（与当前组合不符）");
-   var msk=BotKit.All.FirstOrDefault(k=>k.Bot==dll.Hash);
+   var msk=BotKit.Base(dll.Hash);
    return msk!=null?"该 DLL 匹配 MSK "+msk.Msk+"，请核对所在目录":"文件可读，版本未识别";
  }
- internal static string Expected(BotKit kit)=>kit==null?"待确认 MSK 版本":"MSK "+kit.Msk+" 配 "+kit.Display;
+ internal static string Expected(BotKit kit)=>kit==null?"待确认 MSK 版本":
+   kit.SameBase(BotKit.Alpha51)?"MSK 0.5.1 配 AI Patch 0.8.1 开发版或指定的 0.8.2 开发版（临时兼容）":"MSK "+kit.Msk+" 配 "+kit.Display;
  internal static string CompareZip(string file,string installedHash){
    LibraryHub.LocalOnly(file);
    if(!Store.Same(Path.GetExtension(file),".zip")||(Probe.Attributes(file)&FileAttributes.Directory)!=0)

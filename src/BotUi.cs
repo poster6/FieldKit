@@ -16,11 +16,15 @@ partial class App {
  bool? botMods;
  TextBlock botNotice;
  static void Site(string url){Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
- void RememberBot(string path,bool zip,bool legacy){
+ void RememberBot(string path,bool zip,bool legacy,BotKit expected=null){
    string problem=null;
-   try{BotLocation.Save(BotKit.Home,lib.Game,path,zip);}
+   try{BotLocation.Save(BotKit.Home,lib.Game,path,zip,expected);}
    catch(Exception e)when(Locations.Skip(e)){
-     if(path==null){Error(e);return;}
+     if(path==null||Probe.Pause(Probe.ErrorCode(e))){Error(e);return;}
+     if(zip){
+       try{if(expected==null||BotKit.Identify(path)!=expected){Error(e);return;}}
+       catch(Exception changed)when(Locations.Skip(changed)){Error(changed);return;}
+     }
      problem="未能保存位置，仅本次使用。请检查本机配置目录的访问权限。";
    }
    classic=legacy;
@@ -35,7 +39,7 @@ partial class App {
    try{
    var kit=BotKit.Identify(picker.FileName);
    BotPlan.Inspect(lib.Game,BotKit.Home,picker.FileName,false,searchFolder);
-   RememberBot(picker.FileName,true,kit==BotKit.Alpha4);
+   RememberBot(picker.FileName,true,kit==BotKit.Alpha4,kit);
    }catch(Exception ex){Error(ex);}
  }
  void PickSearch(){
@@ -60,6 +64,14 @@ partial class App {
    bool panelView=page==PatchPage;
    var host=pages[panelView?PatchPage:4];host.Children.Clear();
    var frame=GridOf("*","A,*,A");frame.Margin=new Thickness(26,17,26,16);Add(host,frame);
+   if(Probe.Pause(lastIncident)){
+     var stop=new StackPanel();
+     Add(stop,Label(lastIncident=="SECURITY"?"已暂停人机检查和启动":"遇到磁盘读取错误，已暂停检查",18,"904310",true));
+     Add(stop,Para(Probe.Advice(lastIncident)),0,0,10);
+     Add(stop,Para("核实后可在「一键诊断」中清除上次操作提示并重新检查。"),0,0,8);
+     Add(stop,ActionBtn("一键诊断",Diagnostics,true),0,0,14);
+     Add(frame,Card(stop,20));return;
+   }
    var body=GridOf("*,16,354","A");
    var scroll=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Margin=new Thickness(0,13,0,13)};
    Add(frame,scroll,1);
@@ -91,6 +103,8 @@ partial class App {
        await Task.Run(()=>BotPlan.Inspect(game,BotKit.Home,pick,legacy,extra));
    }catch(Exception ex){
     if(number!=scanNumber)return;
+    var stop=Incidents.Classify(ex);
+    if(Probe.Pause(stop)){lastIncident=stop;ShowBots();return;}
     pending.Text="检查停在这里，未启动任何程序。\n"+ex.Message;
     right.Children.Clear();lower.Children.Clear();
     Add(right,Label("下一步",16,"203F38",true));
@@ -101,20 +115,25 @@ partial class App {
     Add(lower,ActionBtn("一键诊断",Diagnostics,true),0,1);return;
    }
    if(number!=scanNumber||page!=(panelView?PatchPage:4))return;
+   if(Probe.Pause(lastIncident)){ShowBots();return;}
    lastPlan=plan;
    var intent=NextOffline(plan,panelView);
-   bool hasMods=lib.Active.Any(),useMods=hasMods&&(botMods??true);
+   bool hasMods=!plan.External&&lib.Active.Any(),useMods=hasMods&&(botMods??true);
    left.Children.Clear();right.Children.Clear();lower.Children.Clear();
    Add(left,Label("安装检查",17,"203F38",true));
    BotRow(left,"01","战地 1   ·   Windows x64","已找到游戏程序、Data 和 Patch 的必要文件。","已定位",true);
    BotRow(left,"02","MSK Alpha "+plan.Kit.Msk,plan.RootIssue??(plan.Installed?"检测到匹配的组件和导航资源。":
      plan.Original!=null?"发现 0.5.1 ZIP，可在下方复制路径。请先核对来源和安全提示。":"基础人机组件需从作者获取。安装完成前不会提交启动请求。"),
      plan.RootIssue!=null?"需检查":plan.Installed?"已识别":"待导入",plan.Installed&&plan.RootIssue==null);
-   BotRow(left,"03","配套原包  /  "+plan.Kit.Display,plan.Source==null?plan.SourceHint+(plan.Available?"可从作者 GitHub 下载约 13 MB，校验后解压到本机。":"请选择作者发布的 0.8.1 开发版 ZIP，公开版 0.7.9 适配另一组合。"):
+   bool either=plan.Source==null&&plan.Kit==BotKit.Alpha51&&plan.SoloDll?.Good!=true&&plan.Saved.Pin==null;
+   BotRow(left,"03",either?"配套原包  /  AI Patch 0.8.1 或 0.8.2":"配套原包  /  "+plan.Kit.Display,plan.Source==null?plan.SourceHint+(plan.Available?"可从作者 GitHub 下载约 13 MB，校验后解压到本机。":
+    either?"请选择 0.8.1 或指定的 0.8.2 开发版原始 ZIP，也可以指定解压目录。":plan.Kit.SourceHelp):
     (plan.Isolate?"原文件校验一致，将在确认后单独复制并复核，排除日志和缓存":Directory.Exists(plan.Source)?"已核对控制台目录":"已核对原始 ZIP")+"\n"+plan.Source,
     plan.Source==null?(plan.Limited?"未查完":plan.Available?"可下载":"待核验"):plan.Isolate?"待复核":"校验一致",plan.Source!=null&&!plan.Isolate);
+   if(plan.Kit==BotKit.Dev82||either)Add(left,Para(BotKit.DevNotice,12,"904310"),0,0,6);
+   if(plan.External)Add(left,Para(AlphaStorage.Notice,13,"904310"),0,0,6);
    BotRow(left,"04","单人环境","当前 AI  ·  "+PatchEvidence.Installed(plan.SoloDll,plan.SoloState)+"\n"+
-     (plan.SoloIssue??(plan.Ready?"启动将使用控制台中已保存的对局参数。":plan.Installed?"使用作者控制台部署单人环境，完成后再检查。":"导入 MSK 后返回这里，重新检测即可继续。")),plan.SoloIssue!=null?"需检查":plan.Ready?"已识别":plan.CanStart?"可部署":"待准备",plan.Ready);
+     (plan.SoloIssue??(plan.External?"请到 0.8.2 控制台确认进度与开局设置。":plan.Ready?"启动将使用控制台中已保存的对局参数。":plan.Installed?"使用作者控制台部署单人环境，完成后再检查。":"导入 MSK 后返回这里，重新检测即可继续。")),plan.SoloIssue!=null?"需检查":plan.Ready?"已识别":plan.CanStart?"可部署":"待准备",plan.Ready);
    if(plan.SoloDll?.Code=="VERSION")Add(left,Para("点「一键诊断 → 比对 AI 原包」核对来源。选择原包不会替换已装 DLL，请勿手动覆盖或降级。",13,"904310"),0,0,7);
    if(plan.Saved.Any||botZip!=null||searchFolder!=null){
      var clear=ActionBtn("忘记位置",ForgetBot);
@@ -126,7 +145,7 @@ partial class App {
    if(plan.Source==null)Add(left,Para("默认查找程序、游戏、MOD、缓存、下载和桌面。若另存到别处，请点「指定查找目录」。",12),0,0,8);
    var tools=new WrapPanel{Orientation=Orientation.Horizontal};Add(left,tools,0,0,14);
    if(plan.Available||plan.Issue!=null)tools.Children.Add(ActionBtn(plan.Available?"更换 AI 原包":"选择 AI 原包",PickKit));
-   if(!plan.Installed&&plan.Issue==null){
+   if(!plan.Installed&&plan.Issue==null&&!plan.External){
      var choose=ActionBtn(plan.Kit==BotKit.Alpha4?"切到 MSK 0.5.1":"使用 MSK 0.4 组合",()=>RememberBot(null,false,plan.Kit!=BotKit.Alpha4));
      choose.Margin=new Thickness(plan.Available?8:0,0,0,0);tools.Children.Add(choose);
    }
@@ -140,6 +159,10 @@ partial class App {
      Add(right,Para("想改对局设置",14,"23473F",true),0,0,14);
      Add(right,Para("在控制台里选择地图、模式和人数，保存后关闭控制台。回到这里点「重新检测」。"),0,0,5);
      Add(right,ActionBtn("去检查游戏启动条件  →",()=>NavigateTo(4)),0,0,14);
+   }else{
+   if(plan.External){
+     Add(right,Label("本次请使用作者控制台",17,"203F38",true));
+     Add(right,Para("在 AI Patch 页核对来源，再打开控制台。不要把用户目录里的进度搬回游戏盘。"),0,0,10);
    }else{
    Add(right,Label("本次使用的资源",17,"203F38",true));
    var mode=new CheckBox{IsChecked=useMods,IsEnabled=hasMods,Foreground=B("23473F"),FontSize=14,FontWeight=FontWeights.SemiBold,Content="加载当前勾选的 "+lib.Active.Count()+" 个模组"};
@@ -161,13 +184,14 @@ partial class App {
      "先从作者获取 MSK 和 AI Patch。在「AI Patch」页打开控制台，导入 MSK 原包后再回这里。"),0,0,7);
    Add(right,ActionBtn("查看 AI Patch 控制台  →",()=>NavigateTo(PatchPage)),0,0,13);
    }
+   }
    var links=Horizontal();Add(right,links,0,0,13);
    links.Children.Add(ActionBtn("MSK 作者动态",()=>Site("https://space.bilibili.com/519603070/dynamic")));
    var ai=ActionBtn("AI 作者动态",()=>Site("https://space.bilibili.com/456388089/dynamic"));ai.Margin=new Thickness(8,0,0,0);links.Children.Add(ai);
    Add(right,Para("仅限离线使用。校验一致不代表安全，遇安全软件告警请停止并核实。",12,"904310"),0,0,14);
    string hint=intent==OfflineIntent.Diagnose?"检测到组件异常。请先看诊断总结，保留现有文件。":
      intent==OfflineIntent.Locate?"缺少配套 AI Patch。可选作者的原始 ZIP，或指定解压目录。":
-     intent==OfflineIntent.Setup?"还没有配置基础人机组件。请先到 AI Patch 页完成安装。":
+     intent==OfflineIntent.Setup?(plan.External?"请通过 AI Patch 页打开 0.8.2 控制台。":"还没有配置基础人机组件。请先到 AI Patch 页完成安装。"):
      intent==OfflineIntent.Open?"只打开作者控制台，不会开局。确认前请核对来源。":
      plan.Ready?"启动条件已通过。请核对准备使用的资源，再确认开局。":"确认后由控制台准备单人环境，再启动离线游戏。";
    botNotice=Para(message??hint,13);botNotice.Margin=new Thickness(0,0,14,0);Add(lower,botNotice);
@@ -219,7 +243,7 @@ partial class App {
    botNotice.Text="90 秒内未看到游戏窗口。请检查任务栏和控制台提示，先不要重复启动。";
  }
  async void RunBots(BotPlan plan,bool panel,bool mods){
-   if(busy||deploying)return;
+   if(busy||deploying||Probe.Pause(lastIncident))return;
    if(plan==null||plan!=lastPlan||NextOffline(plan,panel)!=(panel?OfflineIntent.Open:OfflineIntent.Start)||
      page!=(panel?PatchPage:4)||panel&&mods)return;
    var note=botNotice;
@@ -236,12 +260,15 @@ partial class App {
     bool build=!panel&&mods&&!DeployPack.Matches(lib);
     if(build)DeployPack.CheckArchiveState(lib);
     var text=plan.Kit.Display+"   ·   MSK "+plan.Kit.Msk+"\n"+lib.Game+"\n\n"+
+      (plan.Kit.SameBase(BotKit.Alpha51)?BotKit.MskNotice+"\n":"")+
+      (plan.Kit==BotKit.Dev82?BotKit.DevNotice+" 校验一致仅表示与已知样本相同。\n":"")+
+      (plan.External?AlphaStorage.Notice+"\n":"")+
       (plan.Source==null?"从作者 GitHub 获取补丁并校验。\n":"控制台来源  "+plan.Source+"\n")+
       (plan.Isolate?"将核验文件复制到独立缓存，不带入额外文件。\n":"")+
       (panel?"仅打开 AI Patch 控制台，不启动游戏。导入和安装由你在控制台确认。":
        (build?"构建 "+lib.Active.Count()+" 个模组到 ModData\\FieldKit。"+BuildTools.Consent+"\n":"")+
        (mods&&lib.Conflicts>0?"注意，存在 "+lib.Conflicts+" 对资源冲突。\n":"")+
-       (plan.Ready?"":"运行作者部署命令，写入单人环境。"+(plan.Kit==BotKit.Alpha51?"该命令也会准备独立服文件，不开服。":"")+"\n")+
+       (plan.Ready?"":"运行作者部署命令，写入单人环境。"+(plan.Kit.SameBase(BotKit.Alpha51)?"该命令也会准备独立服文件，不开服。":"")+"\n")+
        "临时选择"+(mods?" FieldKit 方案":"原游戏资源")+"，通过作者控制台启动单人离线，命令返回后恢复原方案。")+
       "\n\n将运行第三方程序。请先退出游戏和旧控制台并备份存档。如果系统报毒或来源不明，请选否。确认继续？";
     if(!Confirm(text)){note.Text="已取消，未下载、部署或启动。";return;}
@@ -249,7 +276,6 @@ partial class App {
     string selected=botZip,extra=searchFolder;bool old=classic;
     result=await Task.Run(async ()=>{
      var current=BotPlan.Inspect(lib.Game,BotKit.Home,selected,old,extra);plan.CheckSame(current);
-     if(current.Source!=plan.Source)throw new IOException("控制台来源发生变化，请重新检测。");
      progress("正在准备并核验控制台…");
      var folder=await plan.Kit.Prepare(plan.Source,BotKit.Home,CancellationToken.None);
      if(build){
@@ -257,7 +283,7 @@ partial class App {
        DeployPack.Run(lib,progress);
        phase=FailureAt.StartAfterDeploy;
      }
-     plan.CheckSame(BotPlan.Inspect(lib.Game,BotKit.Home,selected,old,extra));
+     plan.CheckSame(BotPlan.Inspect(lib.Game,BotKit.Home,selected,old,extra),folder);
      return BotSession.Dispatch(lib,plan,folder,panel,mods,SessionProfile.State,BotSession.Call,progress);
     });
     if(build)ClearHistory();

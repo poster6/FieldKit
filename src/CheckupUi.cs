@@ -13,8 +13,12 @@ partial class App {
  string lastIncident;
  BuildFailure lastBuild;
  FailureAt failedAt;
- void ClearHistory(){lastIncident=null;lastBuild=null;failedAt=FailureAt.None;}
+ void ClearHistory(bool reviewed=false){
+   if(reviewed||!Probe.Pause(lastIncident))lastIncident=null;
+   lastBuild=null;failedAt=FailureAt.None;
+ }
  void RememberFailure(Exception ex,FailureAt origin,string code){
+   if(Probe.Pause(lastIncident)&&!Probe.Pause(code))return;
    // A successful build stays successful even if a subsequent operation fails.
    if(ex is ArchiveFailure){
      lastBuild=null;failedAt=FailureAt.Archive;lastIncident=code;
@@ -83,9 +87,19 @@ partial class App {
        bool localization=lib.Active.Any(m=>m.NeedsLocalization);
        await Task.Run(()=>BuildTools.Remember(file,localization));
        note.Text="验证通过，已在本机记住位置。请保留源文件。";
-     }catch(Exception ex){note.Text="未采用所选文件，之前的设置保留。";MessageBox.Show(win,ex.Message+"\n请使用 Frosty 1.0.6.3 完整原包，或选择含所需插件的原管理器。","FieldKit · 未通过校验");return;}
+     }catch(Exception ex){if(PauseCheck(ex))return;note.Text="未采用所选文件，之前的设置保留。";MessageBox.Show(win,ex.Message+"\n请使用 Frosty 1.0.6.3 完整原包，或选择含所需插件的原管理器。","FieldKit · 未通过校验");return;}
      finally{writing=false;Lock(false);}
      await Load();
+   }
+   bool PauseCheck(Exception ex){
+     var code=Incidents.Classify(ex);
+     if(!Probe.Pause(code))return false;
+     lastIncident=code;
+     if(!closed&&scan!=null){
+       scan.Last=code;scan.Layout=null;scan.Steps.Insert(0,Probe.Advice(code));
+       note.Text=Probe.Advice(code);content.Children.Clear();Draw();scroll.ScrollToTop();
+     }
+     return true;
    }
    async Task Backup(){
      if(working||MessageBox.Show(win,"请先退出游戏、独立服和控制台。仅备份单人目录中已有的 bf1stats_v2.bin 与已知配置，不含其他存档或游戏资源。配置可能含敏感信息，仅供本人保管，切勿分享。继续？","备份单人进度与配置",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
@@ -94,17 +108,17 @@ partial class App {
        string dir=Path.Combine(Path.GetDirectoryName(FirstRun.Local),"SoloBackups");
        Store.Regular(dir);Directory.CreateDirectory(dir);
        string dest=Path.Combine(dir,"Solo-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+".zip");
-       string solo=Path.Combine(lib.Game,"BF1BOT_Alpha_Solo");
+       string solo=scan.Storage.ConfirmSolo(lib.Game);
        int n=await Task.Run(()=>SoloBackup.Create(solo,dest));
        note.Text="已备份 "+n+" 个文件。请检查备份范围，切勿分享此 ZIP。";Explore(dest,true);
-     }catch(Exception ex){MessageBox.Show(win,"请先核实备份状态。\n"+ex.Message,"FieldKit · 单人备份");}
+     }catch(Exception ex){if(!PauseCheck(ex))MessageBox.Show(win,"请先核实备份状态。\n"+ex.Message,"FieldKit · 单人备份");}
      finally{writing=false;Lock(false);}
    }
    void Lock(bool value){
      working=value;refresh.IsEnabled=!value;content.IsEnabled=!value;copy.IsEnabled=export.IsEnabled=!value&&scan!=null;
    }
    async Task ReadDisk(TextBlock text){
-     if(working||scan.Last=="CRC"||MessageBox.Show(win,"只读检查 Data、Patch 和 Update 中的游戏资源，可能读取数十 GB，可中途停止。若磁盘已报告 CRC、异响或反复掉盘，请先停止使用并备份重要数据。检测不替代平台验证。继续？","游戏资源可读性",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+     if(working||Probe.Pause(scan.Last)||MessageBox.Show(win,"只读检查 Data、Patch 和 Update 中的游戏资源，可能读取数十 GB，可中途停止。若磁盘已报告 CRC、异响或反复掉盘，请先停止使用并备份重要数据。检测不替代平台验证。继续？","游戏资源可读性",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
      try{
        Lock(true);abort.Visibility=Visibility.Visible;
        deep=CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
@@ -113,23 +127,23 @@ partial class App {
        var result=await Task.Run(()=>GameFiles.ReadResources(root,token,line=>win.Dispatcher.Invoke(()=>note.Text=line)));
        if(closed)return;
        scan.Deep=result;text.Text=result.Detail;
-       if(result.Code=="CRC"){lastIncident="CRC";scan.Last="CRC";}
+       if(Probe.Pause(result.Code)){lastIncident=scan.Last=result.Code;}
        note.Text="检查结束，总结已更新。资源明细仅在本机显示。";content.Children.Clear();Draw();scroll.ScrollToTop();
      }catch(OperationCanceledException){if(!closed)note.Text="已停止，未修改游戏文件。";}
-     catch(Exception e){if(!closed)note.Text="检查中止  "+Probe.Reason(Probe.ErrorCode(e));}
+     catch(Exception e){if(!PauseCheck(e)&&!closed)note.Text="检查中止  "+Probe.Reason(Probe.ErrorCode(e));}
      finally{deep?.Dispose();deep=null;if(!closed){abort.Visibility=Visibility.Collapsed;Lock(false);}}
    }
    async Task ComparePatch(TextBlock text){
-     if(working||scan.Last=="CRC")return;
+     if(working||Probe.Pause(scan.Last))return;
      var dlg=new OpenFileDialog{Title="选择 AI Patch 原始 ZIP，仅对照，不安装",Filter="AI 补丁 ZIP|*.zip"};
      if(dlg.ShowDialog(win)!=true)return;
      try{
        Lock(true);scan.CompareResult=null;text.Text="正在本机只读比对…";
-       string file=dlg.FileName,solo=Path.Combine(lib.Game,@"BF1BOT_Alpha_Solo\dinput8.dll"),hash=scan.InstalledHash;
+       string file=dlg.FileName,solo=Path.Combine(scan.Storage.ConfirmSolo(lib.Game),"dinput8.dll"),hash=scan.InstalledHash;
        string result=await Task.Run(()=>{
          string info=PatchEvidence.CompareZip(file,hash);
          var now=Probe.Read(solo,digest:true);
-         if(now.Code=="CRC")throw new IOException("CRC");
+         Probe.CheckPause(now.Code);
          if(now.Hash!=hash)throw new IOException("单人文件已变化，请重新检查后再比对。");
          return info;
        });
@@ -137,9 +151,7 @@ partial class App {
        text.Text=scan.CompareResult=result;note.Text="比对结果已加入摘要，不含原包路径。";
      }catch(Exception ex){
        if(!closed){
-         if(Incidents.Classify(ex)=="CRC"){
-           scan.Last=lastIncident="CRC";scan.Layout=null;content.Children.Clear();Draw();scroll.ScrollToTop();return;
-         }
+         if(PauseCheck(ex))return;
          text.Text="未完成比对。"+(ex is InvalidDataException?"压缩包结构异常或已损坏，请核对原始 ZIP。":ex.Message);
          note.Text="本次未加入比对结果。";
        }
@@ -155,7 +167,7 @@ partial class App {
      finally{if(!closed)Lock(false);}
    }
    async Task SingleMod(){
-     if(working||scan.Last=="CRC")return;
+     if(working||Probe.Pause(scan.Last))return;
      var picker=new OpenFileDialog{Title="只读检查一个模组，不导入或启用",Filter="战地 1 模组|*.fbmod",InitialDirectory=lib.Dir};
      if(picker.ShowDialog(win)!=true)return;
      string path=picker.FileName;
@@ -164,11 +176,11 @@ partial class App {
        var item=await Task.Run(()=>ModAudit.Inspect(path,0,cts.Token));
        if(closed)return;
        scan.Manual=item;
-       if(item.Error=="CRC"){lastIncident=scan.Last="CRC";scan.Steps.Insert(0,Probe.Advice("CRC"));}
+       if(Probe.Pause(item.Error)){lastIncident=scan.Last=item.Error;scan.Steps.Insert(0,Probe.Advice(item.Error));}
        content.Children.Clear();scroll.ScrollToTop();Draw();
        note.Text="手选包已加入摘要。重新检查会清除手选结果。";
      }catch(OperationCanceledException){}
-     catch(Exception){if(!closed)note.Text="手选包未加入摘要，请确认文件在本机且可读。";}
+     catch(Exception ex){if(!PauseCheck(ex)&&!closed)note.Text="手选包未加入摘要，请确认文件在本机且可读。";}
      finally{if(!closed)Lock(false);}
    }
    void DrawMods(){
@@ -196,11 +208,12 @@ partial class App {
        Add(panel,expand,0,0,8);
      }
      Add(panel,Para("按当前启用顺序编号。只读检查索引、预览图和处理器标记，未验证全部资源或游戏内效果。",12),0,0,8);
-     if(scan.Last!="CRC")ButtonOn(Actions(panel),"另选 .fbmod 检查",()=>_=SingleMod());
+     if(!Probe.Pause(scan.Last))ButtonOn(Actions(panel),"另选 .fbmod 检查",()=>_=SingleMod());
    }
    void ClearPrevious(){
+     if(scan.Last=="SECURITY"&&MessageBox.Show(win,"请先核实保护历史和文件来源，不要放行被拦截的文件。清除提示后重新检查本机文件？","重新检查",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
      if(scan.Last=="CRC"&&MessageBox.Show(win,"只有在确认磁盘正常后才继续。清除提示会重新读取本地文件，确定已准备好吗？","重新检查",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-     ClearHistory();_=Load();
+     ClearHistory(true);_=Load();
    }
    void DrawSummary(){
      var d=Diagnosis.Explain(scan);
@@ -231,23 +244,23 @@ partial class App {
    void Draw(){
      status.Text=scan.ScanTime+"    ·    "+scan.Summary+"    ·    本地只读检查";
      DrawSummary();
-     bool first=scan.Last!="CRC"&&(scan.BuildTrace!=null||scan.Manual!=null||scan.Mods.Any(m=>m.Warning));
+     bool first=!Probe.Pause(scan.Last)&&(scan.BuildTrace!=null||scan.Manual!=null||scan.Mods.Any(m=>m.Warning));
      if(first)DrawMods();
      var todo=Section("版本与其他检查建议");
      Add(todo,Para(string.Join("\n",new[]{scan.Versions,scan.Expected,scan.Source,scan.CompareResult}.Where(x=>!string.IsNullOrEmpty(x)))),0,0,6);
      int i=0;
      foreach(string step in scan.Steps.Distinct())Add(todo,Para((++i)+"   "+step,13,"904310"),0,0,5);
      var ops=Actions(todo);
-     if(scan.Last!="CRC"&&scan.HasSolo&&scan.Layout!=null){
+     if(!Probe.Pause(scan.Last)&&scan.HasSolo&&scan.Layout!=null){
        var compare=Para("",12);Add(todo,compare);
        ButtonOn(ops,"比对 AI 原包",()=>_=ComparePatch(compare),scan.Rows.Any(x=>x.Code=="VERSION"));
      }
-     if(scan.Last!="CRC"){
+     if(!Probe.Pause(scan.Last)){
      if(scan.HasSolo&&scan.Layout!=null)ButtonOn(ops,"备份单人进度与配置",()=>_=Backup());
      ButtonOn(ops,"重新定位",()=>Leave(Guide));
      ButtonOn(ops,"启动前检查",()=>Leave(()=>NavigateTo(4)));
      ButtonOn(ops,"AI Patch 控制台",()=>Leave(()=>NavigateTo(PatchPage)));
-     if(scan.Last!="CRC"&&scan.CanLocate)
+     if(!Probe.Pause(scan.Last)&&scan.CanLocate)
        ButtonOn(ops,"指定查找目录",()=>Leave(()=>{Page(4);PickSearch();}));
      }
      if(lastIncident!=null||lastBuild!=null)ButtonOn(ops,"清除上次操作提示",ClearPrevious);
@@ -256,9 +269,9 @@ partial class App {
        ButtonOn(ops,"Steam 验证说明",()=>Site("https://help.steampowered.com/zh-cn/faqs/view/0C48-FCBD-DA71-93EB"));
        ButtonOn(ops,"EA 修复说明",()=>Site("https://help.ea.com/zh/articles/orders-and-rewards/ea-app-game-download-installation-loading-not-working/"));
      }
-     if(scan.Rows.Any(x=>x.Code=="DENIED"))ButtonOn(ops,"Windows 保护历史",()=>Site("windowsdefender://history/"));
+     if(scan.Last=="SECURITY"||scan.Rows.Any(x=>x.Code=="DENIED"||x.Code=="SECURITY"))ButtonOn(ops,"Windows 保护历史",()=>Site("windowsdefender://history/"));
      if(!first)DrawMods();
-     if(scan.Layout!=null&&scan.Last!="CRC"){
+     if(scan.Layout!=null&&!Probe.Pause(scan.Last)){
        var layout=scan.Layout;
        var files=resourceSection=Section("游戏目录检查",layout.Summary);
        if(!layout.Different&&layout.Tools<=1)Add(files,Para(layout.Advice,12),0,0,3);
@@ -295,13 +308,13 @@ partial class App {
        var items=new StackPanel();foreach(var t in more)Line(items,t);
        Add(details,new Expander{Header="其余 "+more.Length+" 项可读取",Content=items,Foreground=B("567269")},0,0,8);
      }
-     if(scan.Layout==null||scan.Last=="CRC")return;
+     if(scan.Layout==null||Probe.Pause(scan.Last))return;
      var tool=Section("寒霜构建组件   /   "+(scan.Frost?.Status??"已跳过"),(scan.Frost?.Warning??"")+BuildTools.Requirement);
      if(scan.Frost?.Path!=null)Add(tool,Para(scan.Frost.Path,12),0,0,4);
      var tools=Actions(tool);
      ButtonOn(tools,"选择 ZIP 或原管理器",()=>_=Frosty(),scan.Frost?.Path==null);
      ButtonOn(tools,"寒霜官方发布页",()=>Site("https://github.com/CadeEvs/FrostyToolsuite/releases/tag/v1.0.6.3"));
-     var news=Section("作者更新   /   MSK 与 AI Patch","支持 0.5.1 + 0.8.1 开发版、0.4 + 0.7.9 公开版。更新线索不会自动覆盖已安装的组件。");
+     var news=Section("作者更新   /   MSK 与 AI Patch",BotKit.Combinations+"更新线索不会自动覆盖已安装的组件。");
      if(!string.IsNullOrEmpty(scan.AuthorHint))Add(news,Para(scan.AuthorHint,13,"904310"),0,0,6);
      var resultText=Para("按需联网查询 GitHub 和 B 站，不上传诊断内容，不调用 AI。");Add(news,resultText,0,0,6);
      var buttons=Actions(news);ButtonOn(buttons,"检查作者更新",()=>_=News(resultText),true);
@@ -328,10 +341,10 @@ partial class App {
          finally{deep=null;abort.Visibility=Visibility.Collapsed;}
        }
        if(closed)return;
-       if(result.Last=="CRC")lastIncident="CRC";
+       if(Probe.Pause(result.Last))lastIncident=result.Last;
        int blocked=lib.Active.Count(m=>m.Issue!=""),v4=lib.Active.Count(m=>m.Format==4&&m.Issue!="");
        result.Unreadable=blocked;
-       if(result.Last!="CRC"&&blocked>0)result.Steps.Insert(0,"已启用的模组中有 "+blocked+" 个无法部署。"+(v4>0?"其中 "+v4+" 个 v4 单文件包未通过结构检查。":"")+"请在「本地模组 → 待检查」查看并取消勾选，无需删除文件。");
+       if(!Probe.Pause(result.Last)&&blocked>0)result.Steps.Insert(0,"已启用的模组中有 "+blocked+" 个无法部署。"+(v4>0?"其中 "+v4+" 个 v4 单文件包未通过结构检查。":"")+"请在「本地模组 → 待检查」查看并取消勾选，无需删除文件。");
        scan=result;Draw();
 #if FIELDKIT_TEST
        if(diagCapture!=null){Lock(false);CaptureCheck(win);}
@@ -340,6 +353,7 @@ partial class App {
 #if FIELDKIT_TEST
        if(diagCapture!=null)Console.Error.WriteLine(e);
 #endif
+       if(PauseCheck(e)){if(!closed)status.Text=Probe.Advice(lastIncident);return;}
        if(!closed){status.Text="检查未完成，可重试或重新定位。";Add(content,Para(e.Message));ButtonOn(content,"重新定位",()=>Leave(Guide));}}
      finally{
        if(!closed)Lock(false);
@@ -356,7 +370,7 @@ partial class App {
    win.Loaded+=(sender,args)=>_=Load();
    win.Closing+=(sender,args)=>{if(writing){args.Cancel=true;return;}closed=true;cts.Cancel();};
    win.ShowDialog();
-   if(next!=null)next();else if((page==4||page==PatchPage)&&lastIncident!="CRC")ShowBots();
+   if(next!=null)next();else if(page==4||page==PatchPage)ShowBots();
  }
 }
 }

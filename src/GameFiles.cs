@@ -10,24 +10,42 @@ namespace FieldKit {
 sealed class GameFiles {
  internal readonly List<string> Lines=new List<string>();
  internal int Copies,Tools,Backups,Unknown,Resources;
- internal bool Different,Limited,Crc,PendingArchive;
+ internal bool Different,Limited,PendingArchive;
+ internal string StopCode;
  internal string Summary=>"运行目录 "+Copies+"    控制台目录 "+Tools+"    备份 "+Backups+"    其他候选 "+Unknown+"    资源方案目录 "+Resources+(Limited?"    部分未检查":"");
  internal string Advice=>Different?"运行目录中存在不匹配或无法核实的组件。先分清单人、客户端和独立服，再核查对应版本。":
     Tools>1?"有多份控制台。请在「AI Patch」核对当前来源，选与 MSK 配套的原包。多份目录不一定冲突。":
     "不同模式目录可以共存。备份和旧目录不要按名称直接删除。";
- internal static GameFiles Inspect(string game,BotKit kit){
+ internal static GameFiles Inspect(string game,BotKit kit,AlphaStorage storage=null){
    var r=new GameFiles();
    try{
-     if(Probe.DirectoryState(game)!="OK"){r.Limited=true;return r;}
+     var stateGame=Probe.DirectoryState(game);Probe.CheckPause(stateGame);
+     if(stateGame!="OK"){r.Limited=true;return r;}
+     storage=storage??AlphaStorage.Locate(game);
      var folders=Directory.EnumerateDirectories(game)
         .Where(x=>Regex.IsMatch(Path.GetFileName(x),@"^(?:BF1[-_ ]?BOT|BOT[-_ ]?BF1|MSK|ModData)",RegexOptions.IgnoreCase))
         .Take(81).ToList();
-     r.Limited=folders.Count>80;
-     foreach(string folder in folders.OrderBy(x=>x,StringComparer.OrdinalIgnoreCase).Take(80)){
+     r.Limited=folders.Count>80||storage.Issue!=null;
+     folders=folders.OrderBy(x=>x,StringComparer.OrdinalIgnoreCase).Take(80).ToList();
+     if(storage.External&&storage.Issue==null){
+       foreach(string mode in new[]{"Solo","Client","Server"}){
+         var path=Path.Combine(storage.Root,"BF1BOT_Alpha_"+mode);
+         string status=Probe.DirectoryState(path);Probe.CheckPause(status);
+         if(status!="MISSING")folders.Add(path);
+       }
+     }
+     foreach(string folder in folders){
        string n=Path.GetFileName(folder),type;
+       bool modeName=Regex.IsMatch(n,@"^BF1BOT_Alpha_(Solo|Client|Server)$",RegexOptions.IgnoreCase);
+       if(modeName&&(storage.Issue!=null||storage.External&&Store.Same(Path.GetDirectoryName(folder),game.TrimEnd('\\')))){
+         r.Unknown++;r.Lines.Add(n+"    ·    游戏盘保留目录，未作为当前进度读取");continue;
+       }
        string state=Probe.DirectoryState(folder);
-       if(state=="CRC"){r.Crc=true;break;}
+       if(Probe.Pause(state)){r.StopCode=state;break;}
        if(state!="OK"){r.Limited=true;r.Lines.Add(n+"    ·    "+Probe.Reason(state));continue;}
+       if(storage.External&&modeName&&!AlphaStorage.Marked(folder,n.Substring("BF1BOT_Alpha_".Length).ToLowerInvariant())){
+         r.Unknown++;r.Limited=true;r.Lines.Add(n+"    ·    用户目录缺少匹配标记，未读取");continue;
+       }
        if(n.StartsWith("ModData",StringComparison.OrdinalIgnoreCase)){
          type="资源方案目录";r.Resources++;
          if(Store.Same(n,"ModData")&&DeployPack.PendingArchive(folder)){
@@ -40,9 +58,9 @@ sealed class GameFiles {
          type="控制台候选";r.Tools++;
          var file=Path.Combine(folder,"files","dinput8.dll");
          var part=Probe.Read(file,digest:true);
-         if(part.Code=="CRC"){r.Crc=true;break;}
-         var pin=BotKit.All.FirstOrDefault(k=>k.Ai==part.Hash);
-         type+=pin!=null?"  /  组件 "+pin.Version+(kit!=null&&kit!=pin?"（另一组合）":""):"  /  组件待核实";
+         if(Probe.Pause(part.Code)){r.StopCode=part.Code;break;}
+         var pin=BotKit.ByAI(part.Hash);
+         type+=pin!=null?"  /  组件 "+pin.Version+(kit!=null&&!pin.SameBase(kit)?"（另一组合）":""):"  /  组件待核实";
        }else{
          var m=Regex.Match(n,@"^BF1BOT_Alpha_(Solo|Client|Server)$",RegexOptions.IgnoreCase);
          if(m.Success){
@@ -50,21 +68,22 @@ sealed class GameFiles {
            var role=m.Groups[1].Value.ToLowerInvariant();
            type=role=="solo"?"单人":role=="client"?"客户端":"独立服";
            var bot=Probe.Read(Path.Combine(folder,"bf1bot.dll"),kit?.Bot,1,true);
-           var ai=Probe.Read(Path.Combine(folder,"dinput8.dll"),kit?.Ai,1,true);
-           if(bot.Code=="CRC"||ai.Code=="CRC"){r.Crc=true;break;}
-           var msk=BotKit.All.FirstOrDefault(k=>k.Bot==bot.Hash);
-           var patch=BotKit.All.FirstOrDefault(k=>k.Ai==ai.Hash);
+           if(Probe.Pause(bot.Code)){r.StopCode=bot.Code;break;}
+           var ai=Probe.Read(Path.Combine(folder,"dinput8.dll"),digest:true);
+           if(Probe.Pause(ai.Code)){r.StopCode=ai.Code;break;}
+           var msk=BotKit.Base(bot.Hash);
+           var patch=PatchEvidence.Classify(ai,kit,storage.External);
            string desc(Probe p,string version)=>version??(p.Good?"版本未知":p.Detail);
            type+="  /  MSK "+desc(bot,msk?.Msk)+"  /  AI "+desc(ai,patch?.Version);
-           if(msk==null||patch==null||msk!=patch||kit!=null&&kit!=msk){
+           if(msk==null||!ai.Good||!msk.SameBase(patch)||kit!=null&&!kit.SameBase(msk)){
              r.Different=true;type+="  ·  需核对";
            }
            if(File.Exists(Path.Combine(folder,"bf1stats_v2.bin")))type+="  ·  含进度文件";
          }else{r.Unknown++;type="其他候选，可能含旧配置或进度";}
        }
-       r.Lines.Add(n+"    ·    "+type);
+       r.Lines.Add(n+(storage.External&&modeName?"（本机用户目录）":"")+"    ·    "+type);
      }
-   }catch(Exception e)when(Locations.Skip(e)){r.Limited=true;r.Crc=Probe.ErrorCode(e)=="CRC";}
+   }catch(Exception e)when(Locations.Skip(e)){r.Limited=true;if(Probe.Pause(Probe.ErrorCode(e)))r.StopCode=Probe.ErrorCode(e);}
    return r;
  }
  internal sealed class Result {

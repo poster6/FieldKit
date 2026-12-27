@@ -62,7 +62,7 @@ static partial class BuildTools {
  static IEnumerable<string> Candidates(string game,string dir){
    string manual=null;
    try{Store.Regular(Preferred);if(File.Exists(Preferred)&&new FileInfo(Preferred).Length<=4096)manual=File.ReadAllText(Preferred);}
-   catch(Exception e)when(Locations.Skip(e)){}
+   catch(Exception e)when(Locations.CanSkipCandidate(e)){}
    if(!string.IsNullOrWhiteSpace(manual))yield return manual;
    yield return Side;yield return Cached;yield return Path.Combine(Root,Zip);
    string down=Locations.Downloads();
@@ -73,9 +73,9 @@ static partial class BuildTools {
      string[] files;
      try{
        LibraryHub.LocalOnly(folder);
-       if(Probe.DirectoryState(folder)!="OK")continue;
+       if(Probe.CheckedDirectory(folder)!="OK")continue;
        files=Directory.EnumerateFiles(folder,"*.zip").Take(512).ToArray();
-     }catch(Exception e)when(Locations.Skip(e)){continue;}
+     }catch(Exception e)when(Locations.CanSkipCandidate(e)){continue;}
      yield return folder;
      foreach(var file in files)yield return file;
    }
@@ -103,8 +103,7 @@ static partial class BuildTools {
        }
        if(++count>16){result.Warning="候选较多，请手动选择。";break;}
        result.Path=VerifyPick(path,localization);return result;
-     }catch(Exception e)when(Locations.Skip(e)){
-       if(Probe.ErrorCode(e)=="CRC")throw;
+     }catch(Exception e)when(Locations.CanSkipCandidate(e)){
        result.Warning="部分候选项不匹配或无法访问，已跳过。";
      }
    }

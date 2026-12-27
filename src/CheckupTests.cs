@@ -150,6 +150,17 @@ partial class App {
    using(var locked=File.Open(dll,FileMode.Open,FileAccess.Read,FileShare.None))
      Test(Probe.Read(dll).Code=="LOCK","exclusive file lock");
    Test(Probe.ErrorCode(new UnauthorizedAccessException())=="DENIED","permission denial distinct from missing");
+   foreach(int winError in new[]{225,226}){
+     var alert=new IOException("untrusted host file",unchecked((int)0x80070000)|winError);
+     Test(Incidents.Classify(alert)=="SECURITY"&&!Locations.CanSkipCandidate(alert),"Windows security error aborts scan "+winError);
+     Test(Incidents.Classify(new IOException("outer",new System.ComponentModel.Win32Exception(winError)))=="SECURITY","native console error "+winError);
+   }
+   Test(Probe.ErrorCode(new System.ComponentModel.Win32Exception(23))=="CRC","native CRC when starting an external command");
+   var stoppedAtAlert=Checkup.Scan(game,db.Dir,null,false,null,1,1,0,"SECURITY");
+   stoppedAtAlert.InspectMods(db.Dir,new[]{"absent.fbmod"},null,System.Threading.CancellationToken.None);
+   Test(stoppedAtAlert.Rows.Count==0&&stoppedAtAlert.Mods.Count==0&&stoppedAtAlert.Layout==null&&
+     stoppedAtAlert.Report().Contains("保护历史")&&!stoppedAtAlert.Report().Contains("原包已核验"),"security alert stops checks and warns without blaming mod");
+   Test(Incidents.Classify(new UnauthorizedAccessException())!="SECURITY","access denied alone is not a security detection");
    Test(Probe.ErrorCode(new IOException("x",unchecked((int)0x80070017)))=="CRC","Win32 CRC");
    Test(Probe.ErrorCode(new IOException("x",unchecked((int)0x80070070)))=="SPACE","disk full");
    Test(Incidents.Classify(new IOException("数据错误(循环冗余检查)"))=="CRC","localized CRC");
@@ -159,8 +170,13 @@ partial class App {
    var candidate=Path.Combine(game,"BF1BOT-AI-Patch-v0.8.2-win-x64-development.zip");
    File.WriteAllText(candidate,"not a valid ZIP");
    try{BotKit.Identify(candidate);throw new Exception("Unknown version accepted");}
-   catch(IOException ex){Test(ex.Message.Contains("0.8.2")&&ex.Message.Contains("尚未适配"),"unverified author version never launched");}
-   Test(VersionWatch.Local(game,null,null).Contains("0.8.2"),"newer archive is a hint");
+   catch(IOException ex){Test(ex.Message.Contains("0.8.2")&&ex.Message.Contains("不一致"),"same version is not proof of a verified archive");}
+   Test(!VersionWatch.Local(game,null,null).Contains("0.8.2"),"known version is not listed as an unknown update");
+   var future=Path.Combine(game,"BF1BOT-AI-Patch-v0.8.3-win-x64-development.zip");
+   File.WriteAllText(future,"unknown version");
+   try{BotKit.Identify(future);throw new Exception("Unknown version accepted");}
+   catch(IOException ex){Test(ex.Message.Contains("0.8.3")&&ex.Message.Contains("尚未适配"),"unverified author version never launched");}
+   Test(VersionWatch.Local(game,null,null).Contains("0.8.3"),"newer archive is a hint");
    var unknown=Path.Combine(root,"BF1BOT-AI-Patch-v0.9.9-win-x64-development");
    Directory.CreateDirectory(unknown);
    Test(VersionWatch.Local(game,unknown,null).Contains("0.9.9"),"selected folder name is a clue");
@@ -199,7 +215,9 @@ partial class App {
    catch(IOException ex){Test(ex.Message.Contains("test4.fbmod"),"mixed selection blocked in deployment preflight");}
    Test(Store.Sha(v4)==pre&&Store.Sha(config)==mixed.Stamp&&File.ReadAllText(sentinel)=="old deployment"&&
      Directory.GetDirectories(Path.GetDirectoryName(target)).Length==1,"old deployment, profile and mod preserved without staging");
-   Test(VersionWatch.Line("AI",new[]{new Entry{Tag="0.8.2"}},"0.8.1",true).Contains("暂未适配"),"possible newer release");
+   Test(VersionWatch.Line("AI",new[]{new Entry{Tag="0.8.3"}},"0.8.2",true).Contains("暂未适配"),"possible newer release");
+   Test(VersionWatch.Line("AI",new[]{new Entry{Tag="v0.8.2"}},"0.8.1",true).Contains("指定开发包"),"future same-label builds need separate verification");
+   Test(VersionWatch.Line("AI",new[]{new Entry{Tag="0.8.1"}},"0.8.2",true).Contains("不建议降级"),"development package does not trigger rollback");
    Test(VersionWatch.Line("AI",new[]{new Entry{Tag="0.7.9"}},"0.8.1",true).Contains("不建议降级"),"no downgrade");
    Test(VersionWatch.Line("MSK",new Entry[0],"0.5.1",false).Contains("暂无"),"unknown is not latest");
    File.WriteAllText(Path.Combine(solo,"config.txt"),"private-api-value");

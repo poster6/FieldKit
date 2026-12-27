@@ -1,5 +1,5 @@
 // FieldKit · 第一作者 GPT-6.3 Astra  联合作者 开个玩啸（B 站）
-// SHA-256 entries extracted from the two archives pinned in BotKit. Verify() still checks the full tree.
+// SHA-256 entries extracted from the archives pinned in BotKit. Verify() still checks the full tree.
 using System.Collections.Generic;
 namespace FieldKit {
 static class ControllerPins {
@@ -94,6 +94,21 @@ static class ControllerPins {
     {"tools/一键检查更新.bat","ABC35FA69AAE5D4F9EBDD9876EA8E2BF1D92DD18ABC9817C637F261A5B5ECB84"},
     {"安装与回退说明.txt","52E8B0CE166A33B47C308353018A196F7B5907F982042C1508D83450B1DF5510"},
     {"新手请先看.txt","826EA8B1FF7EFE5D5A93964D770ADBAABF0ACCBC94613D0BA4A8E3A550ACD564"},
+ };
+ // 0.8.2 is a specific, locally supplied development build. Only digests are shipped.
+ internal static readonly Dictionary<string,string> Dev82=new Dictionary<string,string>(Alpha51){
+    ["VERSION"]="CEB9B2C03AFB769DF3B1E518520C4E1798E9A3313A1C5FFFFCB054FEF5D6D6FB",
+    ["files/dinput8.dll"]="B092B88F00D644CB561AA3FE9214DACC59B49A6B360D556BB2259EC5BEE932EB",
+    ["gui/compatibility.py"]="9D62E8178A5475E83A5A636500B6FD99A1A0704C27FF6319B448FBFECA49D982",
+    ["gui/engine.py"]="343ABE202B5E570878A14EA2DCAA4D108359801AFF827A084DEF30C8DAA89C36",
+    ["gui/server.py"]="5EA9C4AB9B978327252824CB9383713B83A001FE4A85680FF4130335A7328ACC",
+    ["gui/static/app.js"]="2C46CFBA5BC89C9B9AEED28AE0D7373A32713AB1CE84494342AFFF0E519B2B81",
+    ["gui/static/index.html"]="6228204F87363EF279E9ECFE059C6D269DAA60A4AE93B9D63917300E5F22EE5D",
+    ["manifest.json"]="A98CF1C93E9FCE4C5F9047307FCF9EF43BD0E68BC3461B4E8D5D49E3BB44FFCF",
+    ["scripts/collect_logs.py"]="A0D833D8DB50EF6AA3659E1A835E337714B864DC9E22BD33D0F5BA79060FAD83",
+    ["scripts/diagnostics_context.py"]="0ECC160E6759779CD587DEA43DC3FA397A4A8CAC21C9BADA11438118B33FAC32",
+    ["安装与回退说明.txt"]="6B1C34169EDC60399B71313C56B6D399115CBFD0B6429096EC0B57203C7E1EC5",
+    ["新手请先看.txt"]="0149DE9F0A8CBFAA58FEA0B9754AA9311FAB454B1E6416236FA72DCEEC856D8F",
  };
  internal static readonly Dictionary<string,string> Alpha4=new Dictionary<string,string>(Common){
     {"Frosty/Plugins/BF1ConquestScore.dll","F03EE9A753E54A0D6C967010B2397780748B80304EB48DE2E9A50CE976E9E0E3"},

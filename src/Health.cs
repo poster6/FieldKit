@@ -10,6 +10,10 @@ sealed class Probe {
  internal string Name,Code,Hash,Detail;
  internal long Size;
  internal bool Good=>Code=="OK";
+ internal static bool Pause(string code)=>code=="CRC"||code=="SECURITY";
+ internal static void CheckPause(string code){
+   if(Pause(code))throw new IOException(Advice(code),code=="SECURITY"?unchecked((int)0x800700E1):unchecked((int)0x80070017));
+ }
  internal string Problem=>Good?null:Name+" "+Detail;
  internal static string Reason(string code){
    switch(code){
@@ -22,6 +26,7 @@ sealed class Probe {
     case "FILE":return "存在同名文件";
     case "OFFLINE":return "文件尚未保存在本机";
     case "CRC":return "CRC 读取错误";
+    case "SECURITY":return "Windows 报告病毒或潜在不需要的软件";
     case "SHORT":return "为空或不完整";
     case "SIZE":return "大小异常";
     case "SPACE":return "磁盘空间不足";
@@ -35,18 +40,21 @@ sealed class Probe {
      if(e is UnauthorizedAccessException||e is System.Security.SecurityException)return "DENIED";
      if(e is FileNotFoundException||e is DirectoryNotFoundException)return "MISSING";
      if(e is PathTooLongException)return "PATH";
-     if((e.HResult & 0xffff0000L)!=0x80070000L)continue;
-     switch(e.HResult & 65535){
+     var native=e as System.ComponentModel.Win32Exception;
+     if(native==null&&(e.HResult & 0xffff0000L)!=0x80070000L)continue;
+     switch(native!=null?native.NativeErrorCode:e.HResult & 65535){
        case 5:return "DENIED";
        case 23:return "CRC";
        case 32:case 33:return "LOCK";
        case 39:case 112:return "SPACE";
+       case 225:case 226:return "SECURITY";
      }
    }
    return "IO";
  }
  internal static string Advice(string code){
    switch(code){
+    case "SECURITY":return "请停止安装与启动。查看 Windows 安全中心的保护历史，向来源方核实。不要恢复或放行告警文件，也不要关闭防护。";
     case "DENIED":return "系统拒绝访问。先恢复安全防护，查保护历史或联系设备管理员。不要强改权限、放行告警或反复安装。";
     case "LOCK":return "退出游戏、独立服和旧控制台，等它们完全关闭再复查。仍被占用时重启电脑再检测。";
     case "CRC":return "暂停部署。先把重要数据备份到其他健康磁盘。如有反复读盘错误，先检查磁盘。确认存储正常后，用 Steam → 属性 → 已安装文件 → 验证完整性，或 EA app → 管理 → 修复。";
@@ -86,9 +94,18 @@ sealed class Probe {
      return End("VERSION");
    }catch(Exception e)when(Locations.Skip(e)){return End(FileError(e));}
  }
+#if FIELDKIT_TEST
+ internal static string TestFolder,TestCode;
+#endif
  internal static string DirectoryState(string path){
+#if FIELDKIT_TEST
+   if(TestFolder!=null&&Store.Same(path,TestFolder))return TestCode;
+#endif
    try{return (Attributes(path)&FileAttributes.Directory)!=0?"OK":"FILE";}
    catch(Exception e)when(Locations.Skip(e)){return FileError(e);}
+ }
+ internal static string CheckedDirectory(string path){
+   string state=DirectoryState(path);CheckPause(state);return state;
  }
 }
 sealed class BuildFailure:IOException {
@@ -168,7 +185,7 @@ static class SoloBackup {
  // No recursion into game junctions. Only the local progress and known text settings.
  internal static readonly string[] Files={"bf1stats_v2.bin","config.txt","bf1bot_names.txt","bf1bot_tweaks.ini","bf1bot_patches.txt","bf1bot_spot.ini","MapList.txt"};
  internal static int Create(string solo,string destination){
-   if(Probe.DirectoryState(solo)!="OK")throw new IOException("单人目录不可用。");
+   if(Probe.CheckedDirectory(solo)!="OK")throw new IOException("单人目录不可用。");
    LibraryHub.LocalOnly(destination);
    int n=0;bool created=false;
    try{

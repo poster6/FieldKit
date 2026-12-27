@@ -5,7 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 namespace FieldKit {
-static class BotTests {
+static partial class BotTests {
  static void Expect(bool ok,string label){if(!ok)throw new Exception(label);Console.Error.WriteLine("PASS  "+label);}
  static void Block(Action run,string name){try{run();}catch(IOException){Expect(true,name);return;}throw new Exception(name);}
  internal static int Fetch(){
@@ -16,7 +16,7 @@ static class BotTests {
     kit.Verify(actual);Expect(Directory.Exists(actual),"0.7.9 HTTPS download, pin and full directory verified");return 0;
    }finally{if(Directory.Exists(root))DeployPack.Clean(root);}
  }
- internal static int Run(string game,string alpha4,string alpha51,string readOnly){
+ internal static int Run(string game,string alpha4,string alpha51,string readOnly,string dev82=null){
    string temp=Path.Combine(Path.GetTempPath(),"FieldKit-Bot-QA-"+Guid.NewGuid().ToString("N"));
    var home=Path.Combine(temp,"工具 Home");Directory.CreateDirectory(temp);
    try{
@@ -24,6 +24,12 @@ static class BotTests {
     if(!Store.Same(db.Game,game)||File.ReadAllText(Path.Combine(game,"bf1.exe")).Trim()!="test fixture only")throw new IOException();
     var empty=BotPlan.Inspect(game,home);
     Expect(!empty.Installed&&!empty.CanStart,"fresh game cannot launch prematurely");
+    if(dev82!=null){
+      var next=BotKit.Identify(dev82);
+      Expect(next.Version=="0.8.2"&&next.Msk=="0.5.1"&&next.Url==null,"specific 0.8.2 development ZIP, no download");
+      Expect(next.Ai=="B092B88F00D644CB561AA3FE9214DACC59B49A6B360D556BB2259EC5BEE932EB","matches reported 423424-byte AI component");
+      VersionMatrix(temp,alpha4,alpha51,dev82);
+    }
     if(readOnly!="-"){
       var live=BotPlan.Inspect(readOnly,home);
       Expect(live.Kit==BotKit.Alpha51&&live.CanStart&&live.Ready,"read-only detection of installed 0.5.1 with 0.8.1");
@@ -118,7 +124,7 @@ static class BotTests {
     Expect(Store.Sha(statePath)==beforeHash,"original console path restored");
 
     var original=Path.Combine(temp,"controller",".gui_state.json");Directory.CreateDirectory(Path.GetDirectoryName(original));
-    foreach(var src in new[]{alpha4,alpha51}){
+    foreach(var src in new[]{alpha4,alpha51,dev82}.Where(x=>x!=null)){
      var kit=BotKit.Identify(src);string id=kit.Version+" ";
      var dir=kit.Prepare(src,home,CancellationToken.None).GetAwaiter().GetResult();
      kit.Verify(dir);Expect(Directory.Exists(dir),id+"ZIP and complete extracted file set");

@@ -95,7 +95,7 @@ sealed class ModAudit {
  internal string Advice {
    get{
      if(Error!=null){
-       if(Error=="CRC")return Probe.Advice("CRC");
+       if(Probe.Pause(Error))return Probe.Advice(Error);
        if(Error=="DENIED"||Error=="MISSING"||Error=="LOCK"||Error=="LINK"||Error=="OFFLINE"||Error=="PATH")
          return Probe.Reason(Error)+"。请核对文件位置与读取状态。";
        return "无法完整检查，请核对本地文件及作者原包。";

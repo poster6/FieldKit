@@ -1,6 +1,6 @@
 <!-- FieldKit · 第一作者　GPT-6.3 Astra    联合作者　开个玩啸（B 站） -->
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="FieldKit  0.6.6-test6    /    战地 1 离线模组管理器" Width="1260" Height="846" MinWidth="920" MinHeight="580" WindowStartupLocation="CenterScreen"
+ Title="FieldKit  0.6.6    /    战地 1 离线模组管理器" Width="1260" Height="846" MinWidth="920" MinHeight="580" WindowStartupLocation="CenterScreen"
  FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="{DynamicResource ink1E3834}" Background="{DynamicResource inkF2F3ED}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" AllowDrop="True">
 <Window.Resources>
   <Style TargetType="TextBox"><Setter Property="Background" Value="{DynamicResource inkF7F9F6}"/><Setter Property="Foreground" Value="{DynamicResource ink23473F}"/><Setter Property="CaretBrush" Value="{DynamicResource ink23473F}"/></Style>

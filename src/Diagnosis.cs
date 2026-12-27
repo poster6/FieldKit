@@ -24,6 +24,8 @@ internal sealed class Diagnosis {
    var problem=c.Mods.FirstOrDefault(x=>x.Error!=null)??c.Mods.FirstOrDefault(x=>x.Handlers.Count>0)??c.Mods.FirstOrDefault(x=>x.Warning);
    if(c.Last=="CRC"||c.Deep?.Code=="CRC"||c.Rows.Any(x=>x.Code=="CRC")||c.Manual?.Error=="CRC")
      return new Diagnosis("先暂停部署和大文件检查","Windows 报告了 CRC 读取错误。现在还不能判断是哪一个文件或设备出了问题。",Probe.Advice("CRC"),AdviceLink.Copy);
+   if(c.Last=="SECURITY"||c.Deep?.Code=="SECURITY"||c.Rows.Any(x=>x.Code=="SECURITY")||c.Manual?.Error=="SECURITY")
+     return new Diagnosis("Windows 安全防护拦截了文件","系统报告病毒或潜在不需要的软件。已停止后续检查。",Probe.Advice("SECURITY"),AdviceLink.Copy);
    if(c.Failure==FailureAt.Archive)
      return new Diagnosis("资源已切换，旧资源没有归档成功","当前资源可能已生效，暂时不能依赖「切换到上一次部署」。这不代表模组有问题。",
        "保留 ModData 下的 .fk-old- 文件夹。先别再次部署、回退或手动删文件，请复制摘要反馈。",AdviceLink.Copy);
@@ -111,6 +113,9 @@ internal sealed class Diagnosis {
    if(c.Manual?.Warning==true)
      return new Diagnosis("单独选择的包需要核对","手选包检查独立于当前勾选列表，本次没有导入或启用它。",c.Manual.Advice,AdviceLink.Details);
    if(access!=null)return Access(access.Code,"本次检查无法读取离线组件");
+   if(c.Storage?.Issue!=null)return new Diagnosis("请先核对单人进度所在位置",c.Storage.Issue,"保留现有文件和备份，暂缓启动。",AdviceLink.Patch);
+   if(c.Storage?.External==true)return new Diagnosis("exFAT 游戏盘请使用 0.8.2 控制台",AlphaStorage.Notice,
+     c.HasSolo&&bad==null?"已找到对应的用户目录，请核对配套原包。":"尚未核实完整的单人环境。请先保留进度，确认游戏位置和配套原包。",AdviceLink.Patch);
    if(!c.Fresh&&bad!=null)
      return new Diagnosis("单人离线环境需要核对",bad.Code=="VERSION"?"识别到未适配或不配套的组件。仅靠文件名无法判断作者版本。":"至少一项离线组件未通过检查。此结果不能用来判断模组包好坏。",
        c.HasSolo&&c.InstalledHash!=null?"看下方「文件检查」，用「比对 AI 原包」核对版本。先备份，别手动替换 DLL。":"核对游戏目录和配套原包，先备份进度，再按作者说明处理。",AdviceLink.Patch);

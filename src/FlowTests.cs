@@ -143,9 +143,42 @@ partial class App {
        Expect(Fits(primaryBot),name+" primary action visible with ready fixture");
        Picture(root,name+(i==1?"-play":"-patch"));
        Tap(primaryBot);
-       Expect(testConfirmation!=null&&(i==1?testConfirmation.Contains("通过作者控制台启动单人离线")&&testConfirmation.Contains("构建 3 个模组"):
+       Expect(testConfirmation!=null&&testConfirmation.Contains(BotKit.MskNotice)&&(i==1?testConfirmation.Contains("通过作者控制台启动单人离线")&&testConfirmation.Contains("构建 3 个模组"):
          testConfirmation.Contains("仅打开 AI Patch")&&!testConfirmation.Contains("启动单人离线")&&!testConfirmation.Contains("构建 3 个模组"))&&
          !deploying&&botNotice.Text.Contains("已取消"),name+" reject "+i+" protects third-party boundary");
+       testPlan.Kit=BotKit.Dev82;
+       testPlan.Source=@"D:\Games\BF1BOT-AI-Patch-v0.8.2-win-x64-development.zip";
+       testPlan.SoloDll=new Probe{Code="OK",Hash=BotKit.Dev82.Ai,Detail=BotKit.Dev82.Display};
+       testConfirmation=null;ShowBots();Idle();
+       Expect(Fits(primaryBot)&&!primaryBot.Content.ToString().Contains("下载"),name+" temporary 0.8.2 does not offer download "+i);
+       Picture(root,name+(i==1?"-play82":"-patch82"));
+       Tap(primaryBot);
+       Expect(testConfirmation!=null&&testConfirmation.Contains(BotKit.DevNotice)&&testConfirmation.Contains(BotKit.MskNotice)&&testConfirmation.Contains(testPlan.Source)&&
+          !testConfirmation.Contains("0.8.1")&&!testConfirmation.Contains("从作者 GitHub")&&
+          (i==1?testConfirmation.Contains("启动单人离线"):testConfirmation.Contains("仅打开 AI Patch")&&!testConfirmation.Contains("启动单人离线"))&&
+          !deploying&&botNotice.Text.Contains("已取消"),name+" temporary controller consent and safe cancellation "+i);
+       if(i==1){
+         testPlan.SoloDll=null;testPlan.SoloState="MISSING";testPlan.Ready=false;
+         testConfirmation=null;ShowBots();Idle();Tap(primaryBot);
+         Expect(testConfirmation!=null&&testConfirmation.Contains("准备独立服文件")&&testConfirmation.Contains(BotKit.DevNotice)&&
+           !deploying&&botNotice.Text.Contains("已取消"),name+" 0.8.2 first setup discloses additional server files");
+       }
+       testPlan.Storage=new AlphaStorage{External=true,Root=db.Game};
+       testConfirmation=null;ShowBots();Idle();
+       Expect(Fits(primaryBot)&&primaryBot.Content.ToString()==(i==1?"去 AI Patch 页":"打开 AI Patch 控制台"),
+         name+" external storage has no direct game action "+i);
+       if(i==2){
+         Tap(primaryBot);
+         Expect(testConfirmation!=null&&testConfirmation.Contains(AlphaStorage.Notice)&&testConfirmation.Contains(BotKit.MskNotice)&&
+           !testConfirmation.Contains("构建 3 个模组")&&!deploying&&botNotice.Text.Contains("已取消"),name+" external control panel consent");
+       }
+       var prior=lastPlan;
+       testConfirmation=null;lastIncident=i==1?"SECURITY":"CRC";
+       RunBots(prior,i==2,false);
+       Expect(testConfirmation==null&&!deploying,name+" old action disabled during safety pause "+i);
+       ClearHistory();ShowBots();Idle();
+       Expect(Probe.Pause(lastIncident)&&lastPlan==null&&primaryBot==null,name+" paused view cannot scan or call a controller "+i);
+       ClearHistory(true);
        testPlan=EmptyPlan(db);
      }
    }

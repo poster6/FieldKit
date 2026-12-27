@@ -4,12 +4,12 @@ using System.IO;
 using System.Reflection;
 
 [assembly:AssemblyVersion("0.6.6.0")]
-[assembly:AssemblyFileVersion("0.6.6.6")]
+[assembly:AssemblyFileVersion("0.6.6.7")]
 [assembly:AssemblyInformationalVersion(FieldKit.Release.Name)]
 
 namespace FieldKit {
 internal static class Release {
- internal const string Name="0.6.6-test6";
+ internal const string Name="0.6.6";
  internal const string Title="FieldKit  "+Name+"    /    战地 1 离线模组管理器";
  internal const string Agent="FieldKit-BF1/"+Name;
 }

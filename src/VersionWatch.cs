@@ -17,14 +17,15 @@ static class VersionWatch {
    string label=Label(path);
    if(label!=null&&!BotKit.All.Any(x=>"AI "+x.Version==label||"MSK "+x.Msk==label))
      return "文件名标注 "+label+"，当前 FieldKit 尚未适配。请保留原有组合，核对作者说明，等待适配。不会执行或降级。";
-   return "AI 原包未通过校验。已核验 0.8.1 开发版与 0.7.9 公开版，请核对版本和来源，勿自行重压。";
+   if(label=="AI 0.8.2")return "文件名标注 AI 0.8.2，内容与临时兼容的开发包不一致。请核对原始 ZIP，不要重压或替换 DLL。";
+   return "AI 原包未通过校验。"+BotKit.Combinations+"请核对版本和来源，勿自行重压。";
  }
  internal static string Local(string game,string extra,string aiHash){
    var labels=new HashSet<string>();int trees=0;
    foreach(string dir in new[]{Locations.ControllerRoot(extra),game,Path.Combine(game,"MOD"),BotKit.Home,AppDomain.CurrentDomain.BaseDirectory,Locations.Downloads(),UserData.Desktop}){
      if(string.IsNullOrEmpty(dir))continue;
      try{
-       LibraryHub.LocalOnly(dir);if(Probe.DirectoryState(dir)!="OK")continue;
+       LibraryHub.LocalOnly(dir);if(Probe.CheckedDirectory(dir)!="OK")continue;
        foreach(string f in new[]{dir}.Concat(Directory.EnumerateFileSystemEntries(dir,"BF1BOT*").Take(80))){
          string label=Label(f);if(label==null)continue;
          bool folder=Directory.Exists(f);
@@ -33,10 +34,11 @@ static class VersionWatch {
          if(!known)labels.Add(label);
          if(!known&&folder&&label.StartsWith("AI ")&&aiHash!=null&&trees++<6){
            var entry=Probe.Read(Path.Combine(f,"files","dinput8.dll"),digest:true);
+           Probe.CheckPause(entry.Code);
            if(entry.Hash==aiHash)labels.Add(label+"（同目录包的 DLL 与单人文件相同）");
          }
        }
-     }catch(Exception e)when(Locations.Skip(e)){}
+     }catch(Exception e)when(Locations.CanSkipCandidate(e)){}
    }
    return labels.Count==0?"":"本地名称线索  "+string.Join("、",labels.OrderBy(x=>x).Take(5))+"。尚未核验包来源与兼容性，不能据此认定已安装。";
  }
@@ -47,7 +49,8 @@ static class VersionWatch {
    bool known=BotKit.All.Any(k=>Entry.Ver(ai?k.Version:k.Msk)==v);
    string tag=latest.Tag.TrimStart('v','V');
    return name+"   "+tag+"  ·  "+(installed==null?"本机版本待确认":installed<v?"有较新版本线索":installed==v?"与本机版本号相同":"低于本机版本，不建议降级")+
-      (known?"，仍需核对配套版本和原包":"，本版暂未适配");
+      (ai&&v==Entry.Ver(BotKit.Dev82.Version)?"。0.8.2 只临时兼容指定开发包，同号发布包需另行核验。":
+       known?"，仍需核对配套版本和原包":"，本版暂未适配");
  }
  internal static async Task<string> Check(string msk,string ai,bool webOnly,CancellationToken ct){
    var c=new Catalog();var result=new List<string>();

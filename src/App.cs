@@ -412,7 +412,8 @@ partial class App {
    if(args.Length==1&&args[0]=="--bot-fetch")return BotTests.Fetch();
    if(args.Length==3&&args[0]=="--guide-tests")return SetupGuide.Tests(args[1],args[2]);
    if(args.Length==1&&args[0]=="--bili-tests")return BiliTests.Run();
-   if(args.Length==5&&args[0]=="--bot-tests")return BotTests.Run(args[1],args[2],args[3],args[4]);
+   if(args.Length>=5&&args.Length<=6&&args[0]=="--bot-tests")
+     return BotTests.Run(args[1],args[2],args[3],args[4],args.Length==6?args[5]:null);
    if(args.Length==1&&args[0]=="--test-fetch"){BuildTools.Fetch();return 0;}
    if(args.Length==2&&args[0]=="--formats")return DeployTests.Formats(args[1]);
    if(args.Length==2&&args[0]=="--project-tests")return DeployTests.Resources(args[1],true);

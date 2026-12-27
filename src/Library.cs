@@ -208,14 +208,15 @@ partial class Store {
  }
  public string Components(){
    string ai="未知",msk="未知",pick="未读取",build="未知",fmm="未识别";
-   string solo=Path.Combine(Game,"BF1BOT_Alpha_Solo");
+   var location=AlphaStorage.Locate(Game);
+   string solo=location.Issue==null?location.Solo:null;
    Func<string,string> hash=p=>{try{Regular(p);return File.Exists(p)?Sha(p):"";}catch{return "";}};
-   string botHash=hash(Path.Combine(solo,"bf1bot.dll"));
+   string botHash=solo==null?"":hash(Path.Combine(solo,"bf1bot.dll"));
    if(botHash=="")botHash=hash(Path.Combine(Game,"dinput8.dll"));
-   string aiHash=hash(Path.Combine(solo,"dinput8.dll"));
-   if(botHash=="BD896005008DDB8208EBB9294497E5DA8B7EDDE101DE45E9AA87D03D54635FA5")msk="Alpha v0.5.1";
-   if(botHash=="B5D2334E66AA25A8F854F5CFA7F7D63EA49AA100FC20216C0E8E22DF6A035583")msk="Alpha v0.4";
-   var recognized=BotKit.All.FirstOrDefault(kit=>kit.Ai==aiHash);
+   string aiHash=solo==null?"":hash(Path.Combine(solo,"dinput8.dll"));
+   var baseKit=BotKit.Base(botHash);
+   if(baseKit!=null)msk="Alpha v"+baseKit.Msk;
+   var recognized=BotKit.ByAI(aiHash);
    if(recognized!=null)ai=recognized.Display;
    Func<string,string,string> field=(p,k)=>{try{Regular(p);if(new FileInfo(p).Length<=1048576)return Convert.ToString(Js().Deserialize<Dict>(File.ReadAllText(p))[k]);}catch{}return "未知";};
    build=field(Path.Combine(Game,"version.json"),"build");
