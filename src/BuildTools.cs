@@ -60,7 +60,7 @@ static partial class BuildTools {
    using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream("FieldKit.Build.exe"))
    using(var output=new FileStream(Path.Combine(folder,"FieldKit.Build.exe"),FileMode.CreateNew))input.CopyTo(output);
  }
- public static void Run(string[] request,Action<string> status,bool localization=false){
+ public static void Run(string[] request,Action<string> status,bool localization=false,string[] digests=null){
    Store.Regular(Root);Directory.CreateDirectory(Root);
    status("正在查找原包和已安装的 Frosty 组件…");
    var source=FindFrosty(request[0],request[1],localization);
@@ -92,7 +92,7 @@ static partial class BuildTools {
         }
         proc.WaitForExit();
         string msg=err.GetAwaiter().GetResult();
-        return proc.ExitCode==0?null:new BuildFailure(msg,request,retry);
+        return proc.ExitCode==0?null:new BuildFailure(msg,request,retry,digests);
       }
     }
     var failure=Attempt(false);

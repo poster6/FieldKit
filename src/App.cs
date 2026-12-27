@@ -35,18 +35,17 @@ partial class App {
   return new TextBlock{Text=s,FontSize=font,Foreground=B(color),VerticalAlignment=Center,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,TextTrimming=TextTrimming.CharacterEllipsis};
  }
  void Info(string msg){Text("Status").Text=msg;Text("Status").ToolTip=msg;}
- void Error(Exception ex){Maintenance.Log(lib,"operation",ex);
+ void Error(Exception ex,FailureAt origin=FailureAt.None){Maintenance.Log(lib,"operation",ex);
    var code=Incidents.Classify(ex);
+   RememberFailure(ex,origin,code);
    string text=ex.Message;
    if(ex is BuildFailure failure){
-     lastBuild=failure;lastIncident=code;
      if(failure.FileName!=null)text+="\n"+failure.FileName;
      if(MessageBox.Show(w,text+"\n\n现在打开「一键诊断」？","FieldKit · 部署未完成",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.Yes)==MessageBoxResult.Yes)
        w.Dispatcher.BeginInvoke(new Action(()=>{if(w.IsVisible)Diagnostics();}));
      return;
    }
    if(code!="IO"){
-     lastIncident=code;
      var tip=Incidents.Tip(code);
      if(!text.Contains(tip))text+="\n\n"+tip;
      text+="\n\n点右上角「一键诊断」查看本机检查与反馈摘要。";
@@ -160,7 +159,7 @@ partial class App {
    if(!Discard())return;
    var guide=new SetupGuide(w,lib?.Game,LibraryHub.Live,front);
    if(!guide.Run())return;
-   scanNumber++;lastIncident=null;lastBuild=null;botZip=null;classic=false;searchFolder=null;botMods=null;
+   scanNumber++;ClearHistory();botZip=null;classic=false;searchFolder=null;botMods=null;
    ResetList();lastPlan=null;
    OpenLibrary(true);
  }

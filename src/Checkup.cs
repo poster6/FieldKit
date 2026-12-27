@@ -17,23 +17,33 @@ sealed class Checkup {
  internal readonly List<ModAudit> Mods=new List<ModAudit>();
  internal ModAudit Manual;
  internal string BuildTrace,BuildFile,BuildHint;
- internal bool OrderChanged,Stopped;
+ internal bool OrderChanged,Stopped,BaseBad,Fresh,Inspected;
+ internal FailureAt Failure;
+ internal int ConflictPairs,Unreadable;
+ internal BuildFailure Previous;
+ internal bool? SamePackage;
  internal int EnabledCount;
  internal string ModStatus=>Last=="CRC"?"检测到 CRC，已停止继续读取":(Stopped?"已停止 · ":"")+"包结构已查 "+Mods.Count+" / "+EnabledCount+"，"+Mods.Count(m=>m.Warning)+" 个结构警告"+(BuildTrace==null?"":" · 上次构建失败");
  internal void InspectMods(string dir,string[] files,BuildFailure failure,System.Threading.CancellationToken token){
-   EnabledCount=files.Length;
+   EnabledCount=files.Length;Inspected=true;
    if(failure!=null){
+     Previous=failure;
      OrderChanged=!failure.SameOrder(files);
      BuildTrace=failure.Trace+(OrderChanged?"（启用项或顺序已变，编号对应上次部署）":"");
      BuildFile=failure.FileName;
      BuildHint=failure.Message;
-     if(Last!="CRC"&&failure.Phase=="MODS")Steps.Insert(0,"请复制本次诊断摘要反馈。上次构建的编号按当时的启用顺序记录。");
+     if(Last!="CRC"&&failure.Phase=="MODS")Steps.Insert(0,"如果仍然失败，请复制摘要。上次构建的编号按当时的勾选顺序记录。");
    }
    if(Last=="CRC")return;
    try{
      foreach(string file in files){
        token.ThrowIfCancellationRequested();
-       var m=ModAudit.Inspect(Path.Combine(dir,file),Mods.Count+1,token);
+       bool match=Store.Same(file,BuildFile);
+       var m=ModAudit.Inspect(Path.Combine(dir,file),Mods.Count+1,token,match?failure?.Digest:null);
+       if(match){
+         SamePackage=m.SameBytes;
+         if(SamePackage==false)BuildTrace+="（同名文件内容已变）";
+       }
        Mods.Add(m);
        if(m.Error=="CRC"){Last="CRC";Steps.Insert(0,Probe.Advice("CRC"));return;}
      }
@@ -44,38 +54,49 @@ sealed class Checkup {
  internal string ScanTime=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
  internal int Problems=>Rows.Count(p=>!p.Good);
  internal static Checkup Scan(string game,string mods,string selected,bool classic,string extra,int total,int active,int invalid,string last,bool localization=false){
-   var c=new Checkup{Last=last};
+   var c=new Checkup{Last=last,EnabledCount=active};
+   c.Summary="本地模组 "+total+"    /    已启用 "+active+"    /    列表读取异常 "+invalid;
+   Checkup StopReading(){
+     c.Last="CRC";c.Layout=null;c.Steps.Insert(0,Probe.Advice("CRC"));
+     c.Source="出现磁盘读取错误，已跳过后续检查";return c;
+   }
+   if(last=="CRC")return StopReading();
    Probe Read(string part,string title,string expected=null,long min=1,bool hash=false){
      var item=Probe.Read(Path.Combine(game,part),expected,min,hash);
      item.Name=title;c.Rows.Add(item);return item;
    }
-   foreach(var part in new[]{"bf1.exe",@"Data\layout.toc",@"Patch\layout.toc",@"Patch\initfs_Win32"})Read(part,part);
-   bool baseBad=c.Problems>0;
+   foreach(var part in new[]{"bf1.exe",@"Data\layout.toc",@"Patch\layout.toc",@"Patch\initfs_Win32"})
+     if(Read(part,part).Code=="CRC")return StopReading();
+   bool baseBad=c.BaseBad=c.Problems>0;
    var main=Read("dinput8.dll","游戏根目录  /  dinput8.dll",hash:true);
+   if(main.Code=="CRC")return StopReading();
    var kit=BotKit.All.FirstOrDefault(k=>k.Bot==main.Hash);
    if(kit==null&&main.Good){main.Code="VERSION";main.Detail=Probe.Reason(main.Code);}
    if(kit!=null){c.MSK=kit.Msk;main.Detail="MSK "+kit.Msk;}
    string solo=Path.Combine(game,"BF1BOT_Alpha_Solo");
    var dir=Probe.DirectoryState(solo);
-   bool fresh=dir=="MISSING"&&main.Code=="MISSING";
+   if(dir=="CRC")return StopReading();
+   bool fresh=c.Fresh=dir=="MISSING"&&main.Code=="MISSING";
    if(!fresh){
-     Read("config.txt","根目录  /  config.txt");
-     Read("navigation.bf1pack","根目录  /  导航资源",null,1024*1024);
+     if(Read("config.txt","根目录  /  config.txt").Code=="CRC")return StopReading();
+     if(Read("navigation.bf1pack","根目录  /  导航资源",null,1024*1024).Code=="CRC")return StopReading();
    }
    c.HasSolo=dir=="OK";
    Probe ai=null;
    if(c.HasSolo){
      var bot=Read(@"BF1BOT_Alpha_Solo\bf1bot.dll","单人  /  bf1bot.dll",kit?.Bot,1,true);
+     if(bot.Code=="CRC")return StopReading();
      var local=BotKit.All.FirstOrDefault(k=>k.Bot==bot.Hash);
      if(local!=null&&bot.Good)bot.Detail="MSK "+local.Msk;
      if(local==null&&bot.Good){bot.Code="VERSION";bot.Detail=Probe.Reason(bot.Code);}
      var match=kit??local;
      ai=Read(@"BF1BOT_Alpha_Solo\dinput8.dll","单人  /  dinput8.dll",match?.Ai,1,true);
+     if(ai.Code=="CRC")return StopReading();
      var actual=BotKit.All.FirstOrDefault(k=>k.Ai==ai.Hash);
      c.AI=actual?.Version;
      if(actual!=null&&ai.Good)ai.Detail=actual.Display;
      if(actual==null&&ai.Good){ai.Code="VERSION";ai.Detail=Probe.Reason(ai.Code);}
-     Read(@"BF1BOT_Alpha_Solo\config.txt","单人  /  config.txt");
+     if(Read(@"BF1BOT_Alpha_Solo\config.txt","单人  /  config.txt").Code=="CRC")return StopReading();
      Read(@"BF1BOT_Alpha_Solo\navigation.bf1pack","单人  /  导航资源",null,1024*1024);
    }else if(dir!="MISSING")c.Rows.Add(new Probe{Name="BF1BOT_Alpha_Solo",Code=dir=="FILE"?"FOLDER":dir,Detail=dir=="FILE"?"发现同名文件":Probe.Reason(dir)});
    bool crc=last=="CRC"||c.Rows.Any(x=>x.Code=="CRC");
@@ -88,7 +109,10 @@ sealed class Checkup {
        if(plan.Source==null&&!string.IsNullOrEmpty(plan.SourceHint))c.Steps.Add(plan.SourceHint);
        c.Source="配套原包查找  ·  "+plan.SourceStatus;
        c.CanLocate=plan.Source==null;
-     }catch(Exception e)when(Locations.Skip(e)){c.Source="当前选择无法核验，请回到 AI Patch 页重新选择配套原包。";}
+     }catch(Exception e)when(Locations.Skip(e)){
+       if(Probe.ErrorCode(e)=="CRC")return StopReading();
+       c.CanLocate=true;c.Source="当前选择无法核验，请回到 AI Patch 页重新选择配套原包。";
+     }
      c.AuthorHint=VersionWatch.Local(game,extra??BotLocation.Load(BotKit.Home,game).Folder,ai?.Hash);
      try{c.Frost=BuildTools.FindFrosty(game,mods,localization);}
      catch(Exception e)when(Locations.Skip(e)){
@@ -99,7 +123,6 @@ sealed class Checkup {
    c.Versions="当前识别    MSK "+(c.MSK??"待确认")+"    /    单人 AI "+PatchEvidence.Installed(ai,dir);
    c.Expected="支持组合    "+PatchEvidence.Expected(kit);
    c.Source=c.Source??"已跳过控制台扫描";
-   c.Summary="本地模组 "+total+"    /    已启用 "+active+"    /    列表读取异常 "+invalid;
    var issues=c.Rows.Where(x=>!x.Good).Select(x=>x.Code).Distinct().ToList();
    if(crc){c.Layout=null;c.Last="CRC";c.Steps.Add(Probe.Advice("CRC"));}
    if(!crc&&last!=null&&last!="IO"&&!issues.Contains(last))c.Steps.Add("上次操作提示  "+Incidents.Tip(last));
@@ -124,8 +147,10 @@ sealed class Checkup {
  }
  internal string Report(){
    var sb=new StringBuilder("FieldKit "+Release.Name+"  /  本机诊断  "+ScanTime+"\r\n第一作者 GPT-6.3 Astra  ·  开个玩啸（B 站）\r\n");
+   var result=Diagnosis.Explain(this);
+   sb.AppendLine("诊断总结  "+result.Title).AppendLine("依据  "+result.Evidence).AppendLine("建议  "+result.Next);
    sb.AppendLine(Summary).AppendLine(Versions).AppendLine(Expected).AppendLine(Source).AppendLine(AuthorHint);
-   if(BuildTrace!=null)sb.AppendLine("上次构建  "+BuildTrace);
+   if(BuildTrace!=null)sb.AppendLine("上次构建  "+BuildTrace+"    "+Previous?.Recorded);
    sb.AppendLine("模组检查  "+ModStatus);
    foreach(var m in Mods.OrderByDescending(x=>x.Warning).ThenByDescending(x=>Store.Same(x.LocalName,BuildFile)).Take(60))
      sb.AppendLine(m.Summary());

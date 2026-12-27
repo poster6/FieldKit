@@ -223,6 +223,7 @@ partial class App {
    var note=botNotice;
    Action<string> progress=s=>w.Dispatcher.Invoke(()=>note.Text=s);
    string result=null;bool submitted=false;
+   var phase=panel?FailureAt.Controller:FailureAt.Launch;
    try{
     lib.Guard();
     if(!panel&&mods){
@@ -248,14 +249,23 @@ partial class App {
      if(current.Source!=plan.Source)throw new IOException("控制台来源发生变化，请重新检测。");
      progress("正在准备并核验控制台…");
      var folder=await plan.Kit.Prepare(plan.Source,BotKit.Home,CancellationToken.None);
-     if(build)DeployPack.Run(lib,progress);
+     if(build){
+       phase=FailureAt.Deployment;
+       DeployPack.Run(lib,progress);
+       phase=FailureAt.StartAfterDeploy;
+     }
      plan.CheckSame(BotPlan.Inspect(lib.Game,BotKit.Home,selected,old,extra));
      return BotSession.Dispatch(lib,plan,folder,panel,mods,SessionProfile.State,BotSession.Call,progress);
     });
-    if(!panel)lastIncident=null;
-    if(build)lastBuild=null;
+    if(build)ClearHistory();
+    else if(!panel&&failedAt!=FailureAt.Build||panel&&failedAt==FailureAt.Controller){
+      failedAt=lastBuild!=null?FailureAt.Build:FailureAt.None;lastIncident=lastBuild?.Code;
+    }
     submitted=!panel;Maintenance.Log(lib,panel?"offline.console":"offline.request");Render(true);
-   }catch(Exception ex){w.IsEnabled=true;Error(ex);result="操作未完成，请查看提示并重新检查。";}
+   }catch(Exception ex){
+     w.IsEnabled=true;Error(ex,phase);
+     result=(phase==FailureAt.StartAfterDeploy?"资源已部署，启动未确认。":panel?"未能确认控制台已打开。":"启动流程未完成。")+"请查看一键诊断。";
+   }
    finally{w.IsEnabled=true;deploying=false;if(result!=null)ShowBots(result);}
    if(submitted&&result!=null&&result.StartsWith("控制台已接收"))await WatchWindow(scanNumber);
  }

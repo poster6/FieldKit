@@ -92,7 +92,7 @@ class Mod {
        audit?.Blob(i,fs.Length-payload+start,(int)size);
      }
      if(audit==null){fs.Position=0;m.Digest=Store.Fingerprint(fs);}
-     else audit.Previews(r,blobs);
+     else {audit.Previews(r,blobs);audit.Compare(fs);}
     }
    }catch(OperationCanceledException){throw;}
    catch(Exception e){

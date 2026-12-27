@@ -92,17 +92,22 @@ sealed class Probe {
  }
 }
 sealed class BuildFailure:IOException {
- internal readonly string Code,Phase,Trace,FileName;
+ internal readonly string Code,Phase,Trace,FileName,Step,Detail,Digest,Number;
+ internal readonly string Recorded=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
  readonly string[] files;
  internal bool SameOrder(IEnumerable<string> current)=>files.SequenceEqual(current,StringComparer.OrdinalIgnoreCase);
  internal readonly bool IndexMiss;
- internal BuildFailure(string stderr,string[] request,bool rebuilt=false):base(Incidents.BuildMessage(stderr)){
+ internal BuildFailure(string stderr,string[] request,bool rebuilt=false,string[] digests=null):base(Incidents.BuildMessage(stderr)){
    files=request.Skip(3).ToArray();
    var m=Incidents.BuildCode(stderr);
    Code=m.Success?m.Groups[1].Value:"IO";Phase=m.Success?m.Groups[2].Value:"UNKNOWN";
    int.TryParse(m.Groups[3].Value,out int order);
-   if(Phase=="MODS"&&order>0&&order<=files.Length)FileName=files[order-1];
-   var detail=m.Groups[5].Value;
+   if(Phase=="MODS"&&order>0&&order<=files.Length){
+     FileName=files[order-1];Number="#"+order.ToString("00");
+     if(digests!=null&&digests.Length==files.Length)Digest=digests[order-1];
+   }
+   Step=m.Groups[4].Value;Detail=m.Groups[5].Value;
+   var detail=Detail;
    IndexMiss=!rebuilt&&Code=="IO"&&Phase=="MODS"&&m.Groups[4].Value=="RESOURCES"&&FileName!=null&&
      m.Groups[7].Success&&m.Groups[7].Value!="OTHER"&&(detail=="LOC_MISSING"||detail=="LOC_BINARY"||detail=="LOC_HIST");
    Trace=Phase+" / "+Code+(FileName==null?"":" / #"+order.ToString("00"))+

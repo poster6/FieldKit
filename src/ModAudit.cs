@@ -24,7 +24,24 @@ sealed class ModAudit {
  int otherHandlers;
  Mod mod;
  internal bool Warning=>Error!=null||Handlers.Count>0||FailedImages>0||OddGuid>0;
- internal static ModAudit Inspect(string path,int order,CancellationToken token){
+ // Only the package that failed in a prior build may need a full reread.
+ // Compare on the same locked stream as the index. Do not export its hash.
+ string expected;
+ internal bool? SameBytes;
+ internal void Compare(Stream file){
+   if(string.IsNullOrEmpty(expected))return;
+   file.Position=0;
+   using(var sha=System.Security.Cryptography.SHA256.Create()){
+     var buffer=new byte[1024*1024];int n;
+     while((n=file.Read(buffer,0,buffer.Length))>0){
+       Token.ThrowIfCancellationRequested();
+       sha.TransformBlock(buffer,0,n,buffer,0);
+     }
+     sha.TransformFinalBlock(buffer,0,0);
+     SameBytes=Store.Same(expected,BitConverter.ToString(sha.Hash).Replace("-",""));
+   }
+ }
+ internal static ModAudit Inspect(string path,int order,CancellationToken token,string expected=null){
    token.ThrowIfCancellationRequested();
    var a=new ModAudit{Token=token,LocalName=Path.GetFileName(path),Number=order==0?"手选包":"#"+order.ToString("00")};
    if(!Store.ValidFile(a.LocalName)||!Store.Same(Path.GetExtension(path),".fbmod")){
@@ -32,7 +49,7 @@ sealed class ModAudit {
    }
    if(Path.GetFullPath(path).StartsWith(@"\\")){a.Error="非本机路径";return a;}
    try{LibraryHub.LocalOnly(Path.GetPathRoot(Path.GetFullPath(path)));}catch(IOException){a.Error="磁盘不可用";return a;}
-   a.mod=Mod.ReadCore(path,a);return a;
+   a.expected=expected;a.mod=Mod.ReadCore(path,a);return a;
  }
  internal void Failed(Exception e){
    Error=e is EndOfStreamException?"数据截断":e is InvalidDataException?"包头或索引异常":Probe.FileError(e);

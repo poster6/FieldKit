@@ -11,6 +11,7 @@ partial class App {
  string StarterHint()=>lib.Mods.Count==0?"用过 Frosty？点「配置向导」找回方案。":lib.Independent?"勾选模组 → 一键部署。准备好后再去「启动游戏」。":"按当前勾选部署到独立的 FieldKit 方案。";
  async void Deploy(){
    if(busy||deploying)return;
+   bool completed=false;
    try{
     lib.Guard();
     string[] sources=new string[0];
@@ -47,7 +48,7 @@ partial class App {
     var current=lib;
     try{await Task.Run(()=>DeployPack.Run(current,msg=>w.Dispatcher.Invoke(()=>Info(msg))));}
     finally{w.IsEnabled=true;}
-    lastBuild=null;lastIncident=null;
+    completed=true;ClearHistory();
     if(lib.Independent&&lib.Dirty){
      try{lib.Save(lib.Current);}catch(Exception ex){throw new IOException("资源已部署，保存独立方案时出错。"+ex.Message);}
     }
@@ -57,7 +58,10 @@ partial class App {
     MessageBox.Show(w,"已生成 "+enabled.Length+" 个模组的资源。\n"+DeployPack.Target(lib)+
       (bot?"\n\n检测到单人组件文件。可在「启动游戏」页勾选加载 FieldKit 方案。":"\n\n当前未检测到常用的 MSK 单人组件。离线人机还需另备兼容环境和加载器。")+
       "\n未启动游戏，未验证实际加载。"+(lib.Dirty?"\n如需记住本次勾选，请点击「保存方案」。":""),"FieldKit · 部署完成");
-   }catch(Exception ex){Render(true);Info("请查看部署提示。");Error(ex);}
+   }catch(Exception ex){
+     Render(true);Info(completed?"资源已部署，后续操作未完成。":"部署未完成，请打开「一键诊断」查看建议。");
+     Error(ex,completed?FailureAt.SaveAfterDeploy:FailureAt.Deployment);
+   }
    finally{deploying=false;w.IsEnabled=true;}
  }
 }
