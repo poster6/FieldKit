@@ -231,6 +231,7 @@ partial class App{
    try{
     var picks=catalog.Items.Where(x=>x.Picked&&x.CanGet).ToList();
     if(!picks.Any())return;
+    if(import&&lib.OriginalFrosty){Message("Frosty 原方案只读。请到本地模组页点「保存到副本」，再导入新模组。");return;}
     if(import&&lib.Dirty){Message("请先在本地模组页保存或撤销改动。");return;}
     if(import){lib.Guard();if(Batch.Pending(lib)){Message("请在「本地模组 → 工具与备份」检查中断的安装。");return;}}
     string prompt=string.Join("\n",picks.Take(10).Select(x=>x.Repo.Split('/')[0]+"   "+x.Asset+" · "+(import?x.Rule:"仅下载")));

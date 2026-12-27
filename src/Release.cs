@@ -16,7 +16,8 @@ internal static class Release {
 internal static class UserData {
 #if FIELDKIT_TEST
  // Test executables never open the player's saved library, keys or launch profile.
- internal static string Local=>Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"QA-profile");
+ internal static string TestProfile;
+ internal static string Local=>TestProfile??Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"QA-profile");
  internal static string Desktop=>Path.Combine(Local,"Desktop");
 #else
  internal static string Local=>Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);

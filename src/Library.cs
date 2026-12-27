@@ -117,6 +117,11 @@ partial class Store {
  public bool Fixture;
  public List<Mod> Mods=new List<Mod>();
  public bool Independent=>Same(Path.GetFileName(Config),"standalone.json");
+ // If only Frosty's original manager_config.json is present, keep it read-only.
+ internal bool OriginalFrosty=>Same(Config,FirstRun.Legacy);
+ internal void NeedCopy(){
+   if(OriginalFrosty)throw new IOException("Frosty 原方案只读。先到「本地模组」点「保存到副本」，再管理文件。");
+ }
  internal string LinkedDir;
  public string Dir=>LinkedDir??(Independent?Path.Combine(Game,"MOD","FieldKit","Mods"):Path.Combine(Game,"FrostyModManager","Mods","bf1"));
  public Dict Packs;
@@ -267,9 +272,14 @@ partial class Store {
    if(Stamp!=Sha(Config))throw new IOException("方案配置已被其他程序修改。请刷新后再操作。");
  }
  public string Save(string name,bool newOnly=false){
+   NeedCopy();
    using(var gate=Writer()){
      return SaveLocked(name,newOnly);
    }
+ }
+ internal string CopyFrosty(string name,bool create){
+   if(!OriginalFrosty||!ValidName(name)||!create&&!Same(name,Current))throw new IOException("请重新选择要复制的 Frosty 方案。");
+   using(Writer())return SaveLocked(name,create,true);
  }
  internal FileStream Writer(){
    Regular(Backup);Directory.CreateDirectory(Backup);
@@ -277,7 +287,7 @@ partial class Store {
    try{return File.Open(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
    catch(IOException ex){throw new IOException("另一项方案写入正在进行，请稍后重试。",ex);}
  }
- string SaveLocked(string name,bool newOnly){
+ string SaveLocked(string name,bool newOnly,bool separate=false){
    if(newOnly&&Packs.Keys.Any(k=>Same(k,name)))throw new IOException("该名称已经存在，未覆盖任何方案。");
    var locks=new List<FileStream>();
    try{
@@ -289,7 +299,13 @@ partial class Store {
        var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read);locks.Add(stream);
        if(stream.Length!=m.Size||Fingerprint(stream)!=m.Digest)throw new IOException("模组内容已变化，已阻止保存。请刷新并核对 "+m.File);
      }
-     return Commit(name);
+     if(!separate)return Commit(name);
+     var hub=LibraryHub.Live;
+     var source=LibraryHub.Source.Read(Config);
+     if(source.Stamp!=Stamp||!Same(source.Game,Game))throw new IOException("Frosty 配置已变化，请刷新后再试。");
+     source.Packs[name]=Spec();
+     string id=hub.Create(Game,Dir,source,name);
+     Guard();hub.Activate(id);return hub.PathFor(id);
    }finally{foreach(var file in locks)file.Dispose();}
  }
  string Commit(string name){
@@ -307,6 +323,7 @@ partial class Store {
    Open(name);return file;
  }
  string WriteWithBackup(string json){
+   NeedCopy();
    Regular(Backup);Directory.CreateDirectory(Backup);
    string suffix=DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N").Substring(0,5);
    string file=Path.Combine(Backup,"manager_config-"+suffix+".json");
@@ -320,7 +337,7 @@ partial class Store {
    return file;
  }
  public void Import(string src,Action<string,string> plan=null){
-   Guard();
+   NeedCopy();Guard();
    string n=Path.GetFileName(src),target=Path.Combine(Dir,n);
    if(!ValidFile(n)||!Same(Path.GetExtension(n),".fbmod"))throw new IOException("只接受 .fbmod 文件。");
    if(File.Exists(target))throw new IOException("已存在同名包，已跳过。");

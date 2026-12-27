@@ -19,6 +19,7 @@ partial class Store {
  internal static bool ModFile(string name)=>!string.IsNullOrEmpty(name)&&ValidFile(name)&&Same(Path.GetExtension(name),".fbmod")&&ValidNameForPath(name);
  static bool ValidNameForPath(string name)=>name==name.Trim()&&!Regex.IsMatch(name,@"^(con|prn|aux|nul|com\d|lpt\d)(\.|$)",RegexOptions.IgnoreCase);
  void RemovalGuard(){
+   NeedCopy();
    if(Dirty)throw new IOException("有未保存的勾选或排序，请先保存方案或撤销更改。");
    Guard();
    if(Batch.Pending(this))throw new IOException("请先在「工具与备份」中检查中断的安装。");
@@ -102,7 +103,7 @@ partial class Store {
 }
 
 partial class App {
- bool CanTrash(Mod m)=>m!=null&&Store.ModFile(m.File)&&File.Exists(Path.Combine(lib.Dir,m.File));
+ bool CanTrash(Mod m)=>m!=null&&!lib.OriginalFrosty&&Store.ModFile(m.File)&&File.Exists(Path.Combine(lib.Dir,m.File));
  bool ModOperationReady(){
    if(busy||deploying){Info("请等待当前操作完成后再管理文件。");return false;}
    if(preview)return false;
@@ -117,7 +118,6 @@ partial class App {
      "将从当前配置的 "+profiles.Count+" 个方案移除此文件并备份配置。\n"+
      string.Join("、",profiles.Take(6).Select(s=>"「"+s+"」"))+(profiles.Count>6?" 等":"");
    if(!Confirm("将这个模组移到 FieldKit 回收站？\n\n"+plan.Path+"\n\n"+impact+
-     (!db.Independent&&profiles.Count>0?"\n当前直接编辑 Frosty 原配置，该配置也会更新。":"")+
      "\n共用此目录的其他管理器也将找不到该文件。仅想停用时请取消勾选。"+
      "\n\n现有部署不变。可从「工具与备份」还原文件，原勾选和顺序需另行恢复。"))return;
    if(db!=lib||!ModOperationReady())return;

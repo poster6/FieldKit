@@ -20,7 +20,7 @@ partial class App{
  void MakeSettings(){
    var body=GridOf("*,16,336","A");body.Margin=new Thickness(25,18,25,15);
    var main=new StackPanel();Add(body,Card(main,22));
-   Add(main,Label("选择查新方式",21,"173A32",true));
+   Add(main,Label("AI 分析  /  仅用于联网查新",21,"173A32",true));
    description=Para("",13);Add(main,description,0,0,5);
    var modes=GridOf("*,7,*,7,*,7,*");Add(main,modes,0,0,15);
    for(int i=0;i<ids.Length;i++){
@@ -36,7 +36,8 @@ partial class App{
    autoline.Children.Add(auto);autoline.Children.Add(automation);Add(main,autoline,0,0,8);
    var buttons=new WrapPanel();
    tryAi=ActionBtn("测试连接",()=>Connect(0));applyAi=ActionBtn("保存并查新",()=>Connect(2),true);
-   foreach(var b in new[]{tryAi,ActionBtn("仅保存设置",()=>Connect(1)),applyAi}){
+   saveOnly=ActionBtn("仅保存设置",()=>Connect(1));saveOnly.ToolTip="只在这台电脑保存，不连接模型，也不查询登录状态。";
+   foreach(var b in new[]{tryAi,saveOnly,applyAi}){
     b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);
    }
    Add(main,buttons,0,0,6);
@@ -125,19 +126,6 @@ partial class App{
    }
    Animate(modeBody);
  }
- async void CheckStartup(){
-   var original=settings;
-   try{
-     string text=await CodexCli.Status(CancellationToken.None);
-     if(original!=settings||!w.IsLoaded||busy)return;
-     statusCLI=text;connected=true;
-   }catch(Exception ex){
-     if(original!=settings||!w.IsLoaded||busy)return;
-     statusCLI=Net.Failure(ex)+" 可继续使用基础查新。";connected=false;
-   }
-   if(draft=="codex")testNote.Text=statusCLI;Effects();
-   if(!connected)Text("Connection").Text="Codex 不可用 · 基础查新";
- }
  async void Connect(int action){
    if(busy)return;
    bool scan=false;
@@ -148,6 +136,13 @@ partial class App{
       o.Endpoint=endpoint.Text.Trim();o.Model=model.Text.Trim();o.Key=Options.Encode(password.Password.Trim());o.Api();
       if(draft=="deepseek"&&(o.Endpoint!=DeepURL||o.Key==""))throw new IOException("请输入 DeepSeek 官方 API 密钥。");
     }
+    if(action==1){
+      o.Save();settings=o;connected=false;statusCLI="";Effects();ResetList();
+      testNote.Text="已保存到本机，未连接服务。"+(o.Auto?"首次打开「在线发现」会按设置查新。":o.Ready?"需要验证时请点上方检测按钮。":"");
+      Play(true);return;
+    }
+    if(o.Ready&&!o.Cli&&!Confirm("连接 "+o.Api().GetLeftPart(UriPartial.Authority)+" ？\n"+(o.Key==""?"":"使用框中填写的 API 密钥。")+
+      (action==0?"发送一条简短测试请求，不保存设置。":"先测试连接，再保存并查新，提交公开资料和本机版本摘要。")+"可能产生模型费用。"))return;
     Busy(true);
     string msg="基础模式已就绪";
     if(o.Cli){
@@ -168,7 +163,7 @@ partial class App{
      testNote.Text="未切换 · "+Net.Failure(e);
      if(settings.Cli&&draft=="codex"){connected=false;statusCLI=testNote.Text;Effects();}
    }finally{if(busy)Busy(false);}
-   if(scan){Page(1);RunScan();}
+   if(scan){checkedOnline=true;Page(1);RunScan();}
  }
 }
 }

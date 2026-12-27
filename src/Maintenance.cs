@@ -26,31 +26,62 @@ static class Maintenance {
 // One intent per newly imported file. A crash never requires restoring the entire Frosty config.
 sealed class Batch:IDisposable {
  internal class Journal {
-   public string Game="",Id="",Library="";
+   public string Game="",Id="",Library="",Config="";
    public Dictionary<string,string> Files=new Dictionary<string,string>();
  }
- static string Location(Store db)=>Path.Combine(db.Backup,"import-pending.json");
+ static string RecordFor(Store db){
+   var key=(db.Game+"\n"+db.Dir).ToUpperInvariant();
+   using(var bytes=new MemoryStream(Encoding.UTF8.GetBytes(key)))
+     return Path.Combine(db.Backup,"import-pending-"+Store.Fingerprint(bytes).Substring(0,24)+".json");
+ }
+ static Journal ReadJournal(string path){
+   Store.Regular(path);
+   if(!File.Exists(path)||new FileInfo(path).Length>1048576)throw new IOException("没有可用的安装记录。");
+   var j=new JavaScriptSerializer().Deserialize<Journal>(File.ReadAllText(path));
+   if(j==null||!Regex.IsMatch(j.Id??"",@"\A[a-f0-9]{32}\z")||j.Files==null||string.IsNullOrEmpty(j.Game))
+     throw new IOException("无法识别安装记录，保留了原始记录和全部文件。");
+   return j;
+ }
+ static bool SameFolder(Journal j,Store db)=>Store.Same(j.Game,db.Game)&&
+   (string.IsNullOrEmpty(j.Library)?db.LinkedDir==null:Store.Same(j.Library,db.Dir));
+ // Recognize older unscoped records only in their own library. A malformed
+ // record blocks a write but never prevents switching back to a different library.
+ static string Location(Store db){
+   var legacy=Path.Combine(db.Backup,"import-pending.json");Store.Regular(legacy);
+   if(File.Exists(legacy)){
+     try{if(SameFolder(ReadJournal(legacy),db))return legacy;}
+     catch(Exception e)when(Locations.Skip(e)||e is InvalidOperationException){return legacy;}
+   }
+   var path=RecordFor(db);Store.Regular(path);return path;
+ }
  public static bool Pending(Store db)=>File.Exists(Location(db));
+ internal static bool PendingHere(Store db){
+   try{
+     var p=Location(db);if(!File.Exists(p))return false;
+     var j=ReadJournal(p);
+     return SameFolder(j,db)&&(string.IsNullOrEmpty(j.Config)||Store.Same(j.Config,db.Config));
+   }catch(Exception e)when(Locations.Skip(e)||e is InvalidOperationException){return false;}
+ }
  readonly Store db;
  readonly string path;
  FileStream gate;
  Journal state;
  internal Batch(Store store,bool reopen=false){
-   db=store;path=Location(db);
-   Store.Regular(path);Store.Regular(db.Backup);Directory.CreateDirectory(db.Backup);
+   db=store;
+   Store.Regular(db.Backup);Directory.CreateDirectory(db.Backup);
    string lockPath=Path.Combine(db.Backup,"install.lock");Store.Regular(lockPath);
    try{gate=File.Open(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
    catch(IOException e){throw new IOException("另一项安装仍在进行，请稍后重试。",e);}
    try{
-     db.Guard();
+     db.Guard();path=Location(db);
      if(!reopen){
+       db.NeedCopy();
        if(File.Exists(path))throw new IOException("有中断的安装。请在「工具与备份」中完成检查。");
-       state=new Journal{Game=db.Game,Library=db.Dir,Id=Guid.NewGuid().ToString("N")};
+       state=new Journal{Game=db.Game,Library=db.Dir,Config=db.Config,Id=Guid.NewGuid().ToString("N")};
      }else{
-       if(!File.Exists(path)||new FileInfo(path).Length>1048576)throw new IOException("没有可用的安装记录。");
-       state=new JavaScriptSerializer().Deserialize<Journal>(File.ReadAllText(path));
-       if(state==null||(!string.IsNullOrEmpty(state.Library)?!Store.Same(state.Library,db.Dir):db.LinkedDir!=null)||!Store.Same(state.Game,db.Game)||!Regex.IsMatch(state.Id??"",@"^[a-f0-9]{32}\z")||state.Files==null)
-         throw new IOException("安装记录与当前目录不匹配，已保留所有文件。");
+       state=ReadJournal(path);
+       if(!SameFolder(state,db)||!string.IsNullOrEmpty(state.Config)&&!Store.Same(state.Config,db.Config))
+         throw new IOException("记录属于另一个模组库。请用配置向导切回当时的库，所有文件已保留。");
      }
    }catch{Dispose();throw;}
  }
@@ -112,7 +143,8 @@ sealed class Batch:IDisposable {
 partial class App {
  void Recover(bool explicitCheck){
    try{
-     if(!Batch.Pending(lib)){if(explicitCheck)Info("未发现中断的安装。");return;}
+     if(!Batch.Pending(lib)){if(explicitCheck)Info("未发现本库中断的安装。");return;}
+     if(!Batch.PendingHere(lib)){Info("安装记录不属于当前方案或无法识别。已保留文件，可用配置向导切换。");return;}
      if(!Confirm("检测到未完成的安装记录。检查并移出本批次新增、内容未变化且未被任何方案引用的模组？\n下载原包保留。可稍后从「工具与备份」重新检查。"))return;
      string msg;
      using(var job=new Batch(lib,true))msg=job.Recover();

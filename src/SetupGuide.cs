@@ -126,7 +126,7 @@ sealed partial class SetupGuide {
    }
  }
  void Start(){
-   Text("你之前用过 Frosty 管理器吗？按你的情况选一项。",true);
+   Text("选一种方式。点「完成配置」才会保存，不会启动游戏。",true);
    var ids=hub.History().ToList();
    var options=new[]{"用过 Frosty，沿用原方案","从零开始，建立新方案","打开已保存的库","仅定位模组文件"};
    var notes=new[]{"读取原有勾选和顺序，另存一份方案。适合以前用过 Frosty 的玩家。","选择游戏里的 bf1.exe，即可创建空库。玩离线人机还要准备 MSK 和 AI Patch。","切回之前的 FIELDKIT 库或已接入的方案副本。","找不到原配置时使用。只列出文件，初始不勾选任何模组。"};

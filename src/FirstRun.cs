@@ -44,6 +44,7 @@ static class FirstRun {
      if(Batch.Pending(db))result.Hint="发现未完成的安装。请到「本地模组 → 工具与备份」检查中断的安装。";
      else if(db.Active.Any(m=>m.Issue=="文件缺失或集合包")||(!db.Independent&&db.Mods.Count==0))
        result.Hint="原库里找不到部分模组。点「配置向导」定位存放 .fbmod 的文件夹。";
+     else if(db.OriginalFrosty)result.Hint="Frosty 方案只读。到「本地模组」保存副本后再编辑文件。";
      else if(db.Independent&&db.LinkedDir==null&&!db.Packs.Values.Any(x=>!String.IsNullOrEmpty(x as string))&&File.Exists(hub.Legacy)){
        var source=LibraryHub.Source.Read(hub.Legacy);
        if(source.Packs.Keys.Any(k=>source.Enabled(k).Count>0))

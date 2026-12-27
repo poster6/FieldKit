@@ -8,7 +8,7 @@ using Microsoft.Win32;
 namespace FieldKit {
 partial class App {
  bool deploying;
- string StarterHint()=>lib.Mods.Count==0?"用过 Frosty？点「配置向导」找回方案。":lib.Independent?"勾选模组 → 一键部署。准备好后再去「启动游戏」。":"按当前勾选部署到独立的 FieldKit 方案。";
+ string StarterHint()=>lib.OriginalFrosty?"Frosty 原方案只读，先保存到副本再管理文件。":lib.Mods.Count==0?"用过 Frosty？点「配置向导」找回方案。":lib.Independent?"勾选模组 → 一键部署。准备好后再去「启动游戏」。":"按当前勾选部署到独立的 FieldKit 方案。";
  async void Deploy(){
    if(busy||deploying)return;
    bool completed=false;
@@ -16,6 +16,7 @@ partial class App {
     lib.Guard();
     string[] sources=new string[0];
     if(!lib.Active.Any()){
+      lib.NeedCopy();
       var extras=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Mods");Store.Regular(extras);
       if(!lib.Mods.Any()&&Directory.Exists(extras))sources=Directory.GetFiles(extras,"*.fbmod").OrderBy(x=>x).ToArray();
       if(sources.Length==0){

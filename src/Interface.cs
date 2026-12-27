@@ -35,7 +35,7 @@ partial class App{
  PasswordBox password;
  CheckBox auto,lookup;
  TextBlock testNote,notice;
- Button tryAi,applyAi;
+ Button tryAi,applyAi,saveOnly;
  SoundPlayer click,music;
  bool connected;
  static SoundPlayer Tone(bool success){
@@ -98,7 +98,6 @@ partial class App{
      checkedOnline=true;
      if(settings.Auto&&catalog.When==null)RunScan();
    }
-   if(p==2&&settings.Cli&&!connected&&String.IsNullOrEmpty(statusCLI))CheckStartup();
  }
  void Page(int p){
    if(busy&&p!=page||deploying)return;

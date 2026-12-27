@@ -51,7 +51,12 @@ partial class App {
      text+="\n\n点右上角「一键诊断」查看本机检查与反馈摘要。";
    }
    MessageBox.Show(w,text,"FieldKit · 操作未完成",MessageBoxButton.OK,MessageBoxImage.Warning);}
- bool Confirm(string msg)=>MessageBox.Show(w,msg,"FieldKit · 确认操作",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+ bool Confirm(string msg){
+#if FIELDKIT_TEST
+   if(preview){testConfirmation=msg;return false;}
+#endif
+   return MessageBox.Show(w,msg,"FieldKit · 确认操作",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+ }
  bool Discard()=>lib==null||!lib.Dirty||Confirm("放弃当前方案尚未保存的勾选和排序？");
  void Click(string name,Action fn){Btn(name).Click+=(s,e)=>{try{fn();}catch(Exception ex){Error(ex);}};}
  void Choose(string key){
@@ -66,6 +71,9 @@ partial class App {
    if(onlineEnvironment!=null)onlineEnvironment.Text="按本机版本对照公开更新";
    Btn("Frosty").Visibility=lib.Independent||!File.Exists(Path.Combine(lib.Game,"FrostyModManager","FrostyModManager.exe"))?Visibility.Collapsed:Visibility.Visible;
    Btn("Folder").ToolTip=lib.Dir;
+   Btn("Save").Content=lib.OriginalFrosty?"保存到副本":"保存方案";
+   Btn("Save").ToolTip=lib.OriginalFrosty?"另存到 FieldKit。保留 Frosty 原配置，共用原模组文件。":"备份并保存勾选和顺序，不会部署。";
+   Btn("TrashMod").ToolTip=lib.OriginalFrosty?"请先保存到副本":"移到 FieldKit 回收站，确认前可查看关联方案";
    Info(StarterHint());
    Render(true);
  }
@@ -147,7 +155,7 @@ partial class App {
    if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control)El<TextBox>("Search").Focus();
    if(e.Key==Key.S&&Keyboard.Modifiers==ModifierKeys.Control&&Btn("Save").IsEnabled)Btn("Save").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
   };
-  w.Closing+=(s,e)=>{if(deploying){e.Cancel=true;Info("正在构建资源，请完成后再关闭。");return;}if(busy){stop?.Cancel();e.Cancel=true;notice.Text="正在停止，请稍候再关闭。";}else if(!Discard())e.Cancel=true;};
+  w.Closing+=(s,e)=>{if(deploying){e.Cancel=true;Info("正在构建资源，请完成后再关闭。");return;}if(busy){stop?.Cancel();e.Cancel=true;if(page==2)testNote.Text="正在停止连接，请稍候再关闭。";else notice.Text="正在停止，请稍候再关闭。";}else if(!Discard())e.Cancel=true;};
   if(lib!=null)Choose(null);
   Setup();
  }
@@ -155,7 +163,7 @@ partial class App {
    if(busy||deploying){MessageBox.Show(w,"请先停止当前查新或等待操作完成。");return;}
    if(openStation!=null){openStation.FocusWindow();MessageBox.Show(w,"请先带回结果或关闭 B 站窗口，再切换模组库。");return;}
    if(preview||opening||lib?.Fixture==true)return;
-   if(lib!=null&&Batch.Pending(lib))throw new IOException("请先在工具与备份中检查中断的安装。");
+   if(lib!=null&&Batch.PendingHere(lib))throw new IOException("本库有中断的安装。请先在「本地模组 → 工具与备份」检查中断的安装。");
    if(!Discard())return;
    var guide=new SetupGuide(w,lib?.Game,LibraryHub.Live,front);
    if(!guide.Run())return;
@@ -170,7 +178,8 @@ partial class App {
  void Move(int delta){if(lib.Move(selected,delta)){Render(true);Info("已调整顺序，可直接部署。");}}
  void Import(string[] files){
    if(!files.Any())return;
-   if(!Confirm("将 "+files.Length+" 个本地文件复制到本地模组库？\n不会覆盖同名文件。新增模组默认不勾选，仅导入你信任的文件。"))return;
+   lib.NeedCopy();
+   if(!Confirm("将 "+files.Length+" 个文件复制到模组库？\n"+lib.Dir+"\n不会覆盖同名文件。共用这个目录的管理器也会看到新增文件。\n新模组默认不勾选，仅导入你信任的文件。"))return;
    var errors=new List<string>();int n=0;
    foreach(var p in files){try{lib.Import(p);n++;}catch(Exception ex){Maintenance.Log(lib,"local.import",ex);errors.Add(Path.GetFileName(p)+"  ·  "+ex.Message);}}
    if(n>0){filter=0;El<TextBox>("Search").Clear();selected=lib.Mods.Last();Render(true);}
@@ -188,6 +197,12 @@ partial class App {
  void Save(bool clone){
    var name=clone?AskName():lib.Current;if(name==null)return;
    string extra=lib.Conflicts==0?"":"\n存在 "+lib.Conflicts+" 对资源冲突，可能互相覆盖。";
+   if(lib.OriginalFrosty){
+     if(!Confirm("把原方案复制到 FieldKit，并在副本中保存「"+name+"」的 "+lib.Active.Count()+" 个勾选项？"+extra+
+       "\n\nFrosty 原配置不会改变。模组文件仍在原目录，新增和移走文件会影响共用该目录的管理器。\n"+lib.Dir+"\n\n完成后切到副本，不会启动或部署。"))return;
+     lib.CopyFrosty(name,clone);Choose(name);startNote=null;
+     Info("已切换到副本，Frosty 原配置保持不变。");return;
+   }
    if(!Confirm("保存「"+name+"」的 "+lib.Active.Count()+" 个启用项和加载顺序？"+extra+"\n将备份并更新方案配置，不切换 AI 控制台方案，不重建 ModData。"))return;
    string backup=lib.Save(name,clone);
    Maintenance.Log(lib,"profile.saved");Choose(name);Info("已保存 "+name+"  ·  可点击「一键部署」生成资源。");Text("Status").ToolTip=backup;
@@ -248,7 +263,7 @@ partial class App {
    Text("Overview").Foreground=B(lib.Conflicts>0?"AB471C":"18654D");
    int unknown=lib.Active.Count(x=>x.Issue!="");
    Text("Hint").Text=unknown>0?unknown+" 个启用包无法核实，请在待检查中查看。":lib.Conflicts>0?"同名资源内容不同，后加载的模组可能覆盖前者。":"这里只对比同名资源。能否部署，要看实际构建结果。";
-   Btn("Save").IsEnabled=Btn("Undo").IsEnabled=lib.Dirty;
+   Btn("Save").IsEnabled=lib.Dirty||lib.OriginalFrosty;Btn("Undo").IsEnabled=lib.Dirty;
    if(!lib.Dirty)Info(StarterHint());
    rendering=false;Details();
  }
@@ -385,6 +400,7 @@ partial class App {
       return 0;
    }
    if(args.Length==2&&args[0]=="--stop-fixture")return Tests.StopFixture(args[1]);
+   if(args.Length==3&&args[0]=="--flow-tests")return FlowTests(args[1],args[2]);
    if(args.Length==4&&args[0]=="--check-tests")return CheckTests(args[1],args[2],args[3]);
    if(args.Length==1&&args[0]=="--bot-fetch")return BotTests.Fetch();
    if(args.Length==3&&args[0]=="--guide-tests")return SetupGuide.Tests(args[1],args[2]);

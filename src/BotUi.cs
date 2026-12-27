@@ -84,6 +84,8 @@ partial class App {
     var game=lib.Game;string pick=botZip,extra=searchFolder;bool legacy=classic;
 #if FIELDKIT_TEST
     if(preview)game=Environment.GetEnvironmentVariable("FIELDKIT_TEST_GAME")??game;
+    if(preview&&testPlan!=null)plan=testPlan;
+    else
 #endif
     plan=preview?BotPlan.Inspect(game,BotKit.Home,pick,legacy,extra):
        await Task.Run(()=>BotPlan.Inspect(game,BotKit.Home,pick,legacy,extra));
