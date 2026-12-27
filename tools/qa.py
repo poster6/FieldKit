@@ -82,7 +82,7 @@ class LocalRun:
             self.passed[key] = count
         print(key, "PASS", count if count else "", flush=True)
 
-    def suite(self, frosty, bot079=None, bot081=None, ui=False):
+    def suite(self, frosty, bot079=None, bot081=None, ui=False, bot082=None):
         sample = self.root/"Example.fbmod"
         fixture(sample, 1)
         guide = self.root/"guide"
@@ -95,9 +95,11 @@ class LocalRun:
             game = guide/"游戏 BF1"
             profile = dict(GamePath=str(game), Options=dict(SelectedPack="FieldKit"), Packs=dict(FieldKit=""))
             (game/"standalone.json").write_text(json.dumps(dict(Games=dict(bf1=profile))), encoding="utf8")
-            self.run("--bot-tests", game, bot079, bot081, "-")
+            if not bot082:
+                print("SKIP temporary AI Patch 0.8.2 sample")
+            self.run("--bot-tests", game, bot079, bot081, "-", *([bot082] if bot082 else []), timeout=300)
         else:
-            print("SKIP bot-tests · supply both author archives for release checks")
+            print("SKIP bot-tests · supply all three reference archives for release checks")
         self.run("--check-tests", self.root/"diagnosis", frosty, conf)
         self.env["FIELDKIT_TEST_CONFIG"] = str(config(self.root/"demo"))
         self.run("--screen", "0", "-", self.root/"list.png")

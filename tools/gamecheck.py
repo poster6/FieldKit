@@ -13,8 +13,10 @@ import shutil
 import stat
 import struct
 import subprocess
+import threading
 import time
 import uuid
+import zipfile
 
 from qa import LocalRun, digest, need
 
@@ -92,9 +94,134 @@ def metadata(path):
     return stamp.st_size, stamp.st_mtime_ns, stamp.st_ino, stamp.st_nlink
 
 
-def require_idle():
+class IdleViewer:
+    """Optional local QA guard. Only the exact previously verified UI can remain idle.
+
+    Never closes/suspends another program or creates a lock in the user's folders.
+    Nothing from the process inventory or profile is written to the evidence file.
+    """
+    def __init__(self,pid,previous,game,panel=None,baseline=None):
+        self.pid=pid
+        self.game=regular(game)
+        self.panel=panel
+        self.activity=threading.Event()
+        if panel is not None:
+            need(panel>0 and panel!=pid and baseline is not None,"Missing 0.8.1 panel baseline")
+            with zipfile.ZipFile(regular(baseline)) as z:
+                self.reference={name.split("/",1)[1]:hashlib.sha256(z.read(name)).hexdigest()
+                                for name in z.namelist() if not name.endswith("/")}
+            need(len(self.reference)==88 and "gui/server.py" in self.reference and
+                 "gui/runtime/python.exe" in self.reference,"Invalid panel baseline")
+        self.exe=regular(previous.parent/"FieldKit/FieldKit.exe")
+        with zipfile.ZipFile(previous) as z:
+            self.sha=hashlib.sha256(z.read("FieldKit/FieldKit.exe")).hexdigest()
+        need(pid>0 and digest(self.exe)==self.sha,"Viewer must be from the verified rollback package")
+        self.backup=regular(Path(os.environ["LOCALAPPDATA"])/"FieldKit/Backups")
+        self.writer=regular(self.backup/"writer.lock")
+        self.installer=regular(self.backup/"install.lock",True)
+        self.locked=[self.writer]+([self.installer] if self.installer.exists() else [])
+        need(all(p.is_file() and p.stat().st_size==0 and p.stat().st_nlink==1 for p in self.locked),
+             "Unexpected manager lock files")
+        self.stamp=self.inventory()
+        self.before=live_stamps(self.game)
+
+    def inventory(self,active_root=None):
+        query=r"""
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+$active=@(Get-Process -Name bf1,bf1_no_drm,BF1OFFLINE,FrostyModManager,FieldKit.Build,FieldKit -ErrorAction SilentlyContinue |
+   Where-Object { !($env:FK_QA_ROOT -and $_.ProcessName -in @('FieldKit','FieldKit.Build') -and $_.Path -and
+      $_.Path.StartsWith($env:FK_QA_ROOT,[System.StringComparison]::OrdinalIgnoreCase)) })
+if($active.Count -ne 1 -or $active[0].ProcessName -ne 'FieldKit'){exit 3}
+$p=$active[0]
+if(!$p.Responding -or !$p.MainWindowHandle -or $p.MainWindowTitle -notlike 'FieldKit  *    /    战地 1 离线模组管理器'){exit 4}
+$panel=$null
+$other=Get-CimInstance -ClassName Win32_Process -Filter "Name LIKE 'python%.exe' OR Name LIKE 'bf1%.exe'"
+foreach($proc in $other){
+    if($env:FK_PANEL -and $proc.ProcessId -eq [int]$env:FK_PANEL){
+        if($proc.ParentProcessId -ne $p.Id -or $proc.SessionId -ne $p.SessionId -or
+           $proc.CreationDate -lt $p.StartTime -or !$proc.ExecutablePath -or !$proc.CommandLine){exit 6}
+        $children=@(Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId=$($proc.ProcessId)")
+        $console=$null
+        if($children.Count -gt 1){exit 7}
+        if($children.Count -eq 1){
+            $con=$children[0]
+            if($con.ExecutablePath -ne [System.IO.Path]::Combine([Environment]::SystemDirectory,'conhost.exe') -or
+               $con.SessionId -ne $p.SessionId -or [math]::Abs(($con.CreationDate-$proc.CreationDate).TotalSeconds) -gt 3){exit 7}
+            $console=$con.ProcessId
+        }
+        $panel=@{pid=$proc.ProcessId;started=$proc.CreationDate.ToUniversalTime().Ticks;path=$proc.ExecutablePath;args=$proc.CommandLine;console=$console}
+    }elseif($proc.Name -like 'bf1*.exe' -or $proc.CommandLine -match 'gui[\\/]server\.py|BF1BOT-AI-Patch[\\/].*\.py'){exit 5}
+}
+@{pid=$p.Id;started=$p.StartTime.ToUniversalTime().Ticks;path=$p.Path;window=$p.MainWindowHandle.ToInt64();panel=$panel} | ConvertTo-Json -Compress
+"""
+        env=dict(os.environ,FK_QA_ROOT=str(active_root)+"\\" if active_root else "",FK_PANEL=str(self.panel or ""))
+        result=subprocess.run(["pwsh","-NoLogo","-NoProfile","-NonInteractive","-Command",query],
+                              timeout=30,capture_output=True,env=env)
+        need(result.returncode==0,"Close active apps, dialogs, games, builders and controllers")
+        row=json.loads(result.stdout)
+        window=ctypes.c_void_p(row["window"])
+        user=ctypes.WinDLL("user32",use_last_error=True)
+        owner=ctypes.c_uint32()
+        user.GetWindowThreadProcessId(window,ctypes.byref(owner))
+        need(owner.value==row["pid"]==self.pid and regular(row["path"])==self.exe
+             and digest(self.exe)==self.sha and user.IsWindowEnabled(window) and user.IsWindowVisible(window),
+             "Cannot confirm the exact idle rollback UI")
+        if self.panel is not None:
+            panel=row["panel"]
+            need(panel and panel["pid"]==self.panel,"Pre-existing AI panel is missing")
+            engine=regular(panel["path"])
+            package=engine.parents[2]
+            script=package/"gui/server.py"
+            args=f'"{engine}" -I -B -X utf8 "{script}" --game-dir "{self.game}" --app'
+            need(package.parent==self.game and engine==package/"gui/runtime/python.exe"
+                 and panel["args"]==args,"Only the original idle 0.8.1 panel for this game may remain")
+            if active_root is None:
+                need({p.relative_to(package).as_posix():digest(p) for p in walk(package)}==self.reference,
+                     "Existing panel differs from the verified 0.8.1 package")
+        need(not any(regular(self.backup).glob("import-pending*.json")),
+             "An existing install operation needs attention")
+        md=regular(self.game/"ModData",True)
+        need(not md.exists() or not any(md.glob(".fk-old-*")),"An existing deployment needs attention")
+        need(self.installer.exists()==(self.installer in self.locked),"Manager installation lock changed")
+        return row,[metadata(regular(p)) for p in self.locked]
+
+    def check(self,active_root=None):
+        need(not self.activity.is_set() and self.inventory(active_root)==self.stamp and live_stamps(self.game)==self.before,
+             "Previous UI, installation state or manager settings changed. Stop verification.")
+
+    @contextlib.contextmanager
+    def protect(self,out):
+        self.check()
+        with deny_writes(self.locked,exclusive=True):
+            self.check()
+            done=threading.Event()
+            def watch():
+                while not done.wait(3):
+                    try:
+                        self.check(out)
+                    except Exception:
+                        self.activity.set()
+                        return
+            watcher=threading.Thread(target=watch,daemon=True)
+            watcher.start()
+            try:
+                yield
+            finally:
+                done.set()
+                watcher.join()
+                self.check()
+        self.check()
+
+
+def require_idle(viewer=None):
+    if viewer is not None:
+        viewer.check()
+        return
     task = subprocess.run(["pwsh","-NoLogo","-NoProfile","-NonInteractive","-Command",
-        "if(Get-Process -Name bf1,bf1_no_drm,BF1OFFLINE,FrostyModManager,FieldKit.Build,FieldKit -ErrorAction SilentlyContinue){exit 3};exit 0"],
+        "$ErrorActionPreference='Stop';if(Get-Process -Name bf1,bf1_no_drm,BF1OFFLINE,FrostyModManager,FieldKit.Build,FieldKit -ErrorAction SilentlyContinue){exit 3};"
+        r"""if(Get-CimInstance -ClassName Win32_Process -Filter "Name LIKE 'python%.exe' OR Name LIKE 'bf1%.exe'" |
+        Where-Object { $_.Name -like 'bf1*.exe' -or $_.CommandLine -match 'gui[\\/]server\.py|BF1BOT-AI-Patch[\\/].*\.py' }){exit 5};exit 0"""],
         timeout=30, capture_output=True)
     need(task.returncode==0, "Please close the game and managers before isolated deployment checks")
 
@@ -114,15 +241,24 @@ def live_stamps(game):
     for sub in ["FieldKit", ".fieldkit-previous"]:
         for relative in [".fieldkit-v1.txt", "Patch/mods.json"]:
             paths.append(game/"ModData"/sub/relative)
+    for base in (game,game/"BF1BOT_Alpha_Solo"):
+        for name in ["config.txt","bf1stats_v2.bin","bf1stats.bin","bf1bot_names.txt","bf1bot_tweaks.ini",
+                     "MapList.txt",".bf1bot-alpha-solo","bf1bot_patches.txt","bf1bot_spot.ini"]:
+            paths.append(base/name)
     result = []
     for p in paths:
         p = regular(p, True)
         result.append((metadata(p), digest(p) if p.stat().st_size <= 16*2**20 else None) if p.is_file() else None)
+    # Metadata only. Never open, copy, execute or hash a live third-party DLL.
+    for base in (game,game/"BF1BOT_Alpha_Solo"):
+        for name in ("bf1bot.dll","dinput8.dll"):
+            p=regular(base/name,True)
+            result.append(metadata(p) if p.is_file() else None)
     return result
 
 
 @contextlib.contextmanager
-def deny_writes(paths):
+def deny_writes(paths,exclusive=False):
     # Allow readers and deletion of QA link entries. Refuse in-place writes to shared CAS.
     api = ctypes.WinDLL("kernel32", use_last_error=True)
     create = api.CreateFileW
@@ -130,17 +266,40 @@ def deny_writes(paths):
                        ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p)
     create.restype = ctypes.c_void_p
     api.CloseHandle.argtypes = (ctypes.c_void_p,)
+    file_info=api.GetFileInformationByHandleEx
+    file_info.argtypes=(ctypes.c_void_p,ctypes.c_int,ctypes.c_void_p,ctypes.c_uint32)
+    identities={}
     handles = []
     try:
         for p in paths:
-            h = create(str(p), 0x80000000, 1 | 4, None, 3, 0x80, None)
+            h = create(str(p), 0x80000000, 0 if exclusive else 1 | 4, None, 3, 0x80, None)
             if h == ctypes.c_void_p(-1).value:
                 raise ctypes.WinError(ctypes.get_last_error())
             handles.append(h)
-        yield
+            identity=ctypes.create_string_buffer(24)
+            if not file_info(h,18,identity,24):  # FileIdInfo, volume and 128-bit NTFS file identity
+                raise ctypes.WinError(ctypes.get_last_error())
+            identities[p]=identity.raw
+        yield identities
     finally:
         for h in handles:
             api.CloseHandle(h)
+
+
+def wait_private_workers(out):
+    """Wait for only this fixture's QA/builder children, even if their parent timed out."""
+    code=r"""
+$ErrorActionPreference='Stop'
+foreach($p in @(Get-Process -Name FieldKit,FieldKit.Build -ErrorAction SilentlyContinue)){
+    if($p.Path -and $p.Path.StartsWith($env:FK_PRIVATE_ROOT,[System.StringComparison]::OrdinalIgnoreCase)){
+        $p.WaitForExit()
+    }
+}
+exit 0
+"""
+    result=subprocess.run(["pwsh","-NoLogo","-NoProfile","-NonInteractive","-Command",code],
+                          env=dict(os.environ,FK_PRIVATE_ROOT=str(regular(out))+"\\"),capture_output=True)
+    need(result.returncode==0,"Unable to confirm private workers have exited")
 
 
 def patch_bytes(game, expected=None, project=False, reference=None):
@@ -180,9 +339,16 @@ def patch_bytes(game, expected=None, project=False, reference=None):
     return marks
 
 
-def run(game, frosty, formats, localization, mods, out):
+def run(game, frosty, formats, localization, mods, out,viewer=None):
+    if viewer is not None:
+        need(viewer.game==regular(game),"Viewer guard must cover the selected game")
+    with viewer.protect(regular(out,True)) if viewer is not None else contextlib.nullcontext():
+        return _isolated(game,frosty,formats,localization,mods,out,viewer)
+
+
+def _isolated(game, frosty, formats, localization, mods, out,viewer):
     need(os.name=="nt", "Requires Windows NTFS")
-    require_idle()
+    require_idle(viewer)
     start = time.monotonic()
     game, frosty, formats = map(regular, [game,frosty,formats])
     out = regular(out, True)
@@ -225,8 +391,8 @@ def run(game, frosty, formats, localization, mods, out):
     shutil.copyfile(frosty,side)
     details = dict(resources=len(assets),linked_cas=len(shared),copied_bytes=copied,workload_packages=len(mods))
     print("Isolated deployment with",len(assets),"assets,",len(shared),"write-protected CAS references",flush=True)
-    try:
-        with deny_writes(shared):
+    with deny_writes(shared) as locked:
+        try:
             (scratch/"Mods").mkdir()
             for path,name,h in sources:
                 f=scratch/"Mods"/name
@@ -237,18 +403,24 @@ def run(game, frosty, formats, localization, mods, out):
                 dest.parent.mkdir(parents=True,exist_ok=True)
                 if src.suffix.lower()==".cas":
                     os.link(src,dest)
+                    with deny_writes([regular(dest)]) as linked:
+                        need(linked[dest]==locked[src] and os.path.samefile(src,dest) and
+                             original[src][:3]==metadata(dest)[:3],"Shared object identity changed")
                 else:
                     shutil.copyfile(src,dest)
+            require_idle(viewer)
             run.run("--formats",scratch,timeout=1800)
             details["formats_seconds"]=round(time.monotonic()-start,1)
             details["mixed"]=patch_bytes(scratch, ["MP18-QA-v4.fbmod","Effect-v5.fbmod"])
             print("PASS both mixed deployment CAS payload sets",flush=True)
             if mods:
+                require_idle(viewer)
                 run.run("--project-tests",scratch,timeout=1800)
                 names=["Project-%02d.fbmod"%(i+1) for i in range(len(mods))]
                 details["project"]=patch_bytes(scratch,names,project=True)
                 print("PASS selected project order and generated payloads",details["project"][0]["matched"],flush=True)
             if localization:
+                require_idle(viewer)
                 run.run("--resource-tests",scratch,timeout=1800)
                 details["localization"]=patch_bytes(scratch,reference=reference)
                 need([m["mod_count"] for m in details["localization"]]==[1,3],"unexpected localization order")
@@ -256,16 +428,20 @@ def run(game, frosty, formats, localization, mods, out):
                 need(details["localization"][0]["payloads"]!=details["localization"][1]["payloads"],"localized outputs unexpectedly identical")
                 details["text_reference_verified"]=True
                 print("PASS both text targets and both generated language blocks match test5 references",flush=True)
-    finally:
-        try:
-            require_idle()
-            remove_private(scratch,out,token)
         finally:
-            regular(side).unlink()
-            need(live_stamps(game)==before, "Live installation markers or profiles changed during test")
-            need(all(original[p]==metadata(p) for p in assets), "File size, timestamp, identity or link count changed")
-            for path,_,h in sources:
-                need(digest(path)==h,"Original mod changed")
+            try:
+                wait_private_workers(out)
+                remove_private(scratch,out,token)
+            finally:
+                regular(side).unlink()
+                need(live_stamps(game)==before, "Live installation markers or profiles changed during test")
+                need(all(original[p]==metadata(p) for p in assets), "File size, timestamp, identity or link count changed")
+                for path,_,h in sources:
+                    need(digest(path)==h,"Original mod changed")
+    require_idle(viewer)
+    if viewer is not None:
+        details["verified_idle_viewer"]=True
+        details["preexisting_panel_observed"]=viewer.panel is not None
     details["original_state_verified"]=True
     details["total_seconds"]=round(time.monotonic()-start,1)
     log="\n".join((out/(key+".log")).read_text(encoding="utf8") for key in ["formats",*run.passed])

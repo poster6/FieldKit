@@ -19,6 +19,7 @@ builder/Standard.cs
 builder/build.ps1
 docs/fieldkit.png
 docs/iterations/0.6.6-test6.md
+docs/iterations/0.6.6.md
 docs/一键诊断.png
 docs/开发复盘.md
 docs/更新工作流.md
@@ -26,6 +27,7 @@ docs/更新记录模板.md
 docs/离线人机界面示例.png
 docs/西线暮色.png
 docs/首次安装示例.png
+src/AlphaStorage.cs
 src/App.cs
 src/Appearance.cs
 src/Art/Alpine.png
@@ -36,6 +38,7 @@ src/BiliSession.cs
 src/BiliTests.cs
 src/BotKit.cs
 src/BotLocation.cs
+src/BotMatrixTests.cs
 src/BotSession.cs
 src/BotTests.cs
 src/BotUi.cs

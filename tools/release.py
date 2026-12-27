@@ -3,6 +3,7 @@
 Run with Python 3.11+ and -B. No publishing or automatic updates.
 """
 import argparse
+import ast
 from datetime import datetime, timezone
 import json
 import os
@@ -24,9 +25,10 @@ AUTHOR_ZIPS = {
     "frosty": gamecheck.FROSTY,
     "bot079": "ff10cec8ab0e423df3506a74ede0ae7562bdd3edcc523a65ffcf8c8d969de366",
     "bot081": "a52b17f584e38057e54bfd2014deae9e998d670e069860036942581d6a6c046d",
+    "bot082": "47a766dde97ee903e0ae6319ca6e4d4f51fa716d0e33021182038ba98adafff9",
 }
-MINIMUM = {"guide-tests":29, "bili-tests":62, "bot-tests":72,
-           "check-tests":117, "flow-tests":196, "local-groups":11}
+MINIMUM = {"guide-tests":29, "bili-tests":62, "bot-tests":181,
+           "check-tests":128, "flow-tests":244, "local-groups":11}
 
 
 def git(*args):
@@ -41,8 +43,33 @@ def clean():
     return revision
 
 
+def check_development_package(path):
+    """Read only data from the pinned sample. Do not import or execute the controller."""
+    prefix="BF1BOT-AI-Patch-v0.8.2-win-x64-development/"
+    with zipfile.ZipFile(path) as archive:
+        names=archive.namelist()
+        need(len(names)==len(set(names))==88 and all(n.startswith(prefix) for n in names),
+             "Unexpected development package layout")
+        data={n[len(prefix):]:archive.read(n) for n in names}
+    import hashlib
+    manifest=json.loads(data.pop("manifest.json").decode("utf-8-sig"))
+    need(manifest["files"]=={k:hashlib.sha256(v).hexdigest() for k,v in data.items()} and
+         manifest["development"] is True and manifest["version"]=="0.8.2" and data["VERSION"].strip()==b"0.8.2",
+         "The development manifest or the package differs")
+    parsed=ast.parse(data["gui/server.py"].decode("utf-8-sig"))
+    args={call.args[0].value for call in ast.walk(parsed) if isinstance(call,ast.Call)
+          and isinstance(call.func,ast.Attribute) and call.func.attr=="add_argument" and call.args
+          and isinstance(call.args[0],ast.Constant)}
+    need({"--app","--game-dir","--prepare-alpha-solo","--launch-game"}.issubset(args),
+         "Controller arguments have changed")
+    need(all(token in data["gui/server.py"] for token in [b"launch_profile",b"game_dir",b".gui_state.json"]),
+         "Check controller session fields")
+    print("PASS 0.8.2 archive, 87 manifest hashes and static controller options",flush=True)
+
+
 def inputs(args):
-    need(bool(args.bot079)==bool(args.bot081),"Supply both AI Patch versions together")
+    need(bool(args.bot079)==bool(args.bot081) and (not args.bot082 or args.bot081),
+         "Use the 0.7.9 and 0.8.1 baselines together before adding 0.8.2")
     paths={}
     for key,h in AUTHOR_ZIPS.items():
         item=getattr(args,key)
@@ -50,6 +77,8 @@ def inputs(args):
             f=regular(item)
             need(f.is_file() and digest(f)==h,"Check the original author ZIP for "+key)
             paths[key]=f
+    if "bot082" in paths:
+        check_development_package(paths["bot082"])
     return paths
 
 
@@ -124,11 +153,14 @@ def suite(scratch,paths):
     for key,count in MINIMUM.items():
         if key=="bot-tests" and "bot081" not in paths:
             continue
+        if key=="bot-tests" and "bot082" not in paths:
+            count=72  # check allows the older public baseline alone. candidate requires all three.
         need(numbers.get(key,0)>=count,"Missing or reduced coverage in "+key)
     screens=["ui/first-use","diagnosis/dark","diagnosis/light"]
     for theme in ["modern","front"]:
         screens.extend("ui/"+theme+"-"+suffix for suffix in
                        ["home","route1","route2","mods","guide","discover","appearance","ai","play","patch",
+                        "play82","patch82","small-play82","small-patch82",
                         "small-home","small-mods","small-play","small-patch","small-scaled","small-ai","small-discover"])
     for name in screens:
         screen=regular(scratch/(name+".png"))
@@ -159,22 +191,27 @@ def candidate(args):
     gate=release_record(label)
     previous=regular(args.previous)
     need(digest(previous)==gate["previous"],"Rollback ZIP differs from the reviewed record")
+    paths=inputs(args)
+    need(args.idle_panel is None or args.idle_viewer is not None,"An idle panel requires the verified parent UI")
+    viewer=None
+    if args.idle_viewer is not None:
+        need(args.game and gate["deployment"],"Idle viewer only applies to an isolated deployment candidate")
+        viewer=gamecheck.IdleViewer(args.idle_viewer,previous,args.game,args.idle_panel,paths["bot081"])
     if gate["deployment"] or args.game or args.formats or args.localization or args.mod:
         need(args.game and args.formats and args.localization,"Game, format fixtures and text fixtures are required together")
         need(len({regular(p) for p in args.mod})>=gate["min_workload"],"Not enough distinct workload samples")
-        gamecheck.require_idle()
+        gamecheck.require_idle(viewer)
     dest=location(args.out/("FieldKit-"+label),args.game)
     scratch=location(args.scratch,args.game)
     need(not dest.is_relative_to(scratch) and not scratch.is_relative_to(dest),"Keep QA separate from delivery")
     files=bundle.sources()
     tracked=set(git("ls-files","-z").rstrip("\x00").split("\x00"))
     need(set(files)<=tracked,"An allowlisted file is not tracked")
-    paths=inputs(args)
     print("Testing commit",revision,"version",label,flush=True)
     results=suite(scratch,paths)
     evidence=None
     if args.game:
-        proof=gamecheck.run(args.game,paths["frosty"],args.formats,args.localization,args.mod,scratch/"game")
+        proof=gamecheck.run(args.game,paths["frosty"],args.formats,args.localization,args.mod,scratch/"game",viewer)
         evidence={k:proof[k] for k in ("resources","linked_cas","copied_bytes","workload_packages",
                                       "original_state_verified","total_seconds","checks")}
         evidence["generated_bytes"]={k:[x["generated_bytes"] for x in proof[k]] for k in ["mixed","project","localization"] if k in proof}
@@ -182,6 +219,9 @@ def candidate(args):
             evidence["matched_project_blobs"]=proof["project"][0]["matched"]
         if "localization" in proof:
             evidence["text_reference_verified"]=proof["text_reference_verified"]
+        if viewer is not None:
+            evidence["verified_idle_viewer"]=proof["verified_idle_viewer"]
+            evidence["preexisting_panel_observed"]=proof["preexisting_panel_observed"]
     need(clean()==revision and files==bundle.sources(),"Source changed during checks")
     exe=build(ROOT,paths["frosty"],False)
     player=bundle.distribution(exe,(label,binary))
@@ -225,6 +265,8 @@ def main():
         if op=="candidate":
             item.add_argument("--scratch",type=Path,required=True)
             item.add_argument("--previous",type=Path,required=True)
+            item.add_argument("--idle-viewer",type=int,help="PID of the single idle, previously verified rollback UI")
+            item.add_argument("--idle-panel",type=int,help="PID of its pre-existing, verified 0.8.1 --app panel")
             for arg in ["game","formats","localization"]:
                 item.add_argument("--"+arg,type=Path)
             item.add_argument("--mod",action="append",type=Path,default=[])
