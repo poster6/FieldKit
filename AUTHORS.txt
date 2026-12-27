@@ -18,6 +18,8 @@ WebView2Loader.dll
 
 FieldKit.Build 改编自 FrostyToolsuite 贡献者的作品（GPL v3），对应源码与许可见 builder。上游组件及第三方模组的权利归原作者。
 
+主题插图「雪岭晨光」与「西线暮色」为本项目生成的原创场景。并非战地 1 官方素材。
+
 特别致谢
 感谢 bili_19547018715（B 站 UID 519603070）制作 MSK 离线人机模组，让玩家能在战地 1 中体验单人对局。
 https://space.bilibili.com/519603070
