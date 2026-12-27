@@ -53,26 +53,33 @@ partial class App {
    }
    MessageBox.Show(w,text,"FieldKit · 操作未完成",MessageBoxButton.OK,MessageBoxImage.Warning);}
  bool Confirm(string msg)=>MessageBox.Show(w,msg,"FieldKit · 确认操作",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
- bool Discard()=>!lib.Dirty||Confirm("放弃当前方案尚未保存的勾选和排序？");
+ bool Discard()=>lib==null||!lib.Dirty||Confirm("放弃当前方案尚未保存的勾选和排序？");
  void Click(string name,Action fn){Btn(name).Click+=(s,e)=>{try{fn();}catch(Exception ex){Error(ex);}};}
  void Choose(string key){
-   var next=new Store(lib.Fixture?lib.Config:null); next.Open(key);lib=next;
+   var next=new Store(lib?.Fixture==true?lib.Config:null);next.Open(key);UseStore(next);
+ }
+ void UseStore(Store next){
+   lib=next;
    selected=lib.Active.FirstOrDefault(m=>m.Overlaps.Count>0)??lib.Active.FirstOrDefault()??lib.Mods.FirstOrDefault();
    rendering=true; Profile.ItemsSource=lib.Packs.Keys.ToList();Profile.SelectedItem=lib.Current;
    El<TextBox>("Search").Text="";filter=0;rendering=false;
    Text("PathText").Text=lib.Game;Text("PathText").ToolTip=lib.Game;
+   if(onlineEnvironment!=null)onlineEnvironment.Text="按本机版本对照公开更新";
    Btn("Frosty").Visibility=lib.Independent||!File.Exists(Path.Combine(lib.Game,"FrostyModManager","FrostyModManager.exe"))?Visibility.Collapsed:Visibility.Visible;
    Btn("Folder").ToolTip=lib.Dir;
    Info(StarterHint());
    Render(true);
  }
  public App(Store store){
-  lib=store;
+  lib=store;opening=store==null&&!preview;
   using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Main.xaml"))w=(Window)XamlReader.Load(stream);
   SetPalette(settings.Front);
-  var h=El<Grid>("Hero");h.Children.Insert(0,art);
-  if(SystemParameters.WorkArea.Height<900)w.Height=Math.Max(650,SystemParameters.WorkArea.Height-32);
-  w.Width=Math.Min(w.Width,SystemParameters.WorkArea.Width-20);
+  w.Title=Release.Title;Text("Version").Text="FIELDKIT    /    "+Release.Name;
+  w.MinHeight=Math.Min(w.MinHeight,Math.Max(400,SystemParameters.WorkArea.Height-16));
+  w.MinWidth=Math.Min(w.MinWidth,Math.Max(700,SystemParameters.WorkArea.Width-16));
+  w.Height=Math.Min(w.Height,SystemParameters.WorkArea.Height-16);
+  w.Width=Math.Min(w.Width,SystemParameters.WorkArea.Width-16);
+  w.SizeChanged+=(s,e)=>FitWindow();
   Profile.SelectionChanged+=(s,e)=>{
     if(rendering)return;
     try{if(Discard()){Choose(Profile.SelectedItem as string);return;}}catch(Exception ex){Error(ex);}
@@ -83,7 +90,7 @@ partial class App {
   foreach(string name in new[]{"Undo","Rescan"})Click(name,()=>{if(Discard())Choose(lib.Current);});
   Click("Folder",()=>Explore(lib.Dir));
   Click("Guide",Guide);
-  Click("Diagnostics",Diagnostics);
+  Click("Diagnostics",()=>{if(RequireLibrary())Diagnostics();});
 
   var menu=new ContextMenu{FontFamily=w.FontFamily,FontSize=14};
   Action<string,Action> option=(label,command)=>{
@@ -133,7 +140,7 @@ partial class App {
     if(Confirm("打开本机 Frosty Mod Manager？\n"+p+"\n请在 Frosty 中选择方案 "+lib.Current+"。此操作不会启动游戏。"))
      Process.Start(new ProcessStartInfo(p){WorkingDirectory=Path.GetDirectoryName(p),UseShellExecute=false});
   });
-  w.PreviewDragOver+=(s,e)=>{e.Effects=e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
+  w.PreviewDragOver+=(s,e)=>{e.Effects=page==0&&!busy&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
   w.Drop+=(s,e)=>{try{if(page==0&&!busy&&e.Data.GetDataPresent(DataFormats.FileDrop))Import((string[])e.Data.GetData(DataFormats.FileDrop));}catch(Exception ex){Error(ex);}};
   w.PreviewKeyDown+=(s,e)=>{
    if(page!=0||busy)return;
@@ -142,22 +149,20 @@ partial class App {
    if(e.Key==Key.S&&Keyboard.Modifiers==ModifierKeys.Control&&Btn("Save").IsEnabled)Btn("Save").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
   };
   w.Closing+=(s,e)=>{if(deploying){e.Cancel=true;Info("正在构建资源，请完成后再关闭。");return;}if(busy){stop?.Cancel();e.Cancel=true;notice.Text="正在停止，请稍候再关闭。";}else if(!Discard())e.Cancel=true;};
-  Choose(null);
-  if(lib.Independent||!File.Exists(Path.Combine(lib.Game,"FrostyModManager","FrostyModManager.exe")))Btn("Frosty").Visibility=Visibility.Collapsed;
+  if(lib!=null)Choose(null);
   Setup();
  }
  void Guide(){
    if(busy||deploying){MessageBox.Show(w,"请先停止当前查新或等待操作完成。");return;}
    if(openStation!=null){openStation.FocusWindow();MessageBox.Show(w,"请先带回结果或关闭 B 站窗口，再切换模组库。");return;}
-   if(preview||lib.Fixture)return;
-   if(Batch.Pending(lib))throw new IOException("请先在工具与备份中检查中断的安装。");
+   if(preview||opening||lib?.Fixture==true)return;
+   if(lib!=null&&Batch.Pending(lib))throw new IOException("请先在工具与备份中检查中断的安装。");
    if(!Discard())return;
-   var guide=new SetupGuide(w,lib.Game,LibraryHub.Live);
+   var guide=new SetupGuide(w,lib?.Game,LibraryHub.Live,front);
    if(!guide.Run())return;
    scanNumber++;lastIncident=null;lastBuild=null;botZip=null;classic=false;searchFolder=null;botMods=null;
-   Choose(null);catalog=new Catalog();active=null;onlineTab=0;
-   Page(guide.NewGame?4:0);
-   Info("已保存配置。核对启用项与顺序后即可部署。");
+   ResetList();lastPlan=null;
+   OpenLibrary(true);
  }
  void Explore(string path,bool file=false){
    if(file?!File.Exists(path):!Directory.Exists(path))throw new IOException("文件或目录不存在。");
@@ -233,7 +238,7 @@ partial class App {
    }
    if(center&&Rows.SelectedItem!=null)Rows.ScrollIntoView(Rows.SelectedItem);
    else if(scroll!=null)scroll.ScrollToVerticalOffset(center?0:offset);
-   El<TextBlock>("Empty").Text=lib.Mods.Count==0?"点右下角「一键部署」选择 .fbmod，或把文件拖到这里。":"没有符合条件的模组";
+   El<TextBlock>("Empty").Text=lib.Mods.Count==0?"点右上角「导入模组」，或拖入 .fbmod 文件。":"没有符合条件的模组";
    El<TextBlock>("Empty").Visibility=results.Count==0?Visibility.Visible:Visibility.Collapsed;
    Text("ListInfo").Text="显示 "+results.Count+" 项    /    已启用 "+on+" 项";
    string built=lib.Built();
@@ -243,7 +248,7 @@ partial class App {
    Text("Overview").Text=(lib.Conflicts>0?lib.Conflicts+" 对冲突":"未发现资源冲突")+"    ·    "+on+" 个启用包";
    Text("Overview").Foreground=B(lib.Conflicts>0?"AB471C":"18654D");
    int unknown=lib.Active.Count(x=>x.Issue!="");
-   Text("Hint").Text=unknown>0?unknown+" 个启用包无法核实，请在待检查中查看。":lib.Conflicts>0?"同名资源内容不同，后加载的模组可能覆盖前者。":"仅检查同名资源的内容差异，未验证游戏内效果。";
+   Text("Hint").Text=unknown>0?unknown+" 个启用包无法核实，请在待检查中查看。":lib.Conflicts>0?"同名资源内容不同，后加载的模组可能覆盖前者。":"这里只对比同名资源。能否部署，要看实际构建结果。";
    Btn("Save").IsEnabled=Btn("Undo").IsEnabled=lib.Dirty;
    if(!lib.Dirty)Info(StarterHint());
    rendering=false;Details();
@@ -304,7 +309,7 @@ partial class App {
    w.WindowStartupLocation=WindowStartupLocation.Manual;w.ShowInTaskbar=false;w.ShowActivated=false;
    w.Left=-2800;w.Top=-2400;w.Width=1220;w.Height=850;w.Show();w.UpdateLayout();
    w.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-   if(target>0){Page(target);w.UpdateLayout();}
+   Page(target);w.UpdateLayout();
    SetPalette(!front);w.UpdateLayout();SetPalette(!front);ThemeIndicator();w.UpdateLayout();
    var grid=(FrameworkElement)w.Content;
    var bmp=new RenderTargetBitmap((int)grid.ActualWidth,(int)grid.ActualHeight,96,96,PixelFormats.Pbgra32);
@@ -372,7 +377,7 @@ partial class App {
       }else window.Message("GitHub 发布页已核查。B 站访问受限，详见核查记录。");
      }
      if(args[1]=="bots")window.Text("PathText").Text=@"D:\Games\Battlefield 1";
-     window.Preview(args[3],args[1]=="bots"?4:args[1]=="appearance"?3:int.Parse(args[1]));return 0;
+     window.Preview(args[3],args[1]=="home"?HomePage:args[1]=="patch"?PatchPage:args[1]=="bots"?4:args[1]=="appearance"?3:int.Parse(args[1]));return 0;
    }
    if(args.Length==2&&(args[0]=="--probe"||args[0]=="--cli-catalog")){
       var src=new Store();src.Open();var c=new Catalog();
@@ -393,8 +398,7 @@ partial class App {
 #endif
    if(args.Length>0)return 2;
    var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
-   if(!FirstRun.Ready())return 0;
-   var ui=new App(new Store());app.MainWindow=ui.w;app.ShutdownMode=ShutdownMode.OnMainWindowClose;
+   var ui=new App(null);app.MainWindow=ui.w;app.ShutdownMode=ShutdownMode.OnMainWindowClose;
    app.Run(ui.w);
    return 0;
   }catch(Exception ex){

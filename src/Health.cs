@@ -51,7 +51,7 @@ sealed class Probe {
     case "LOCK":return "退出游戏、独立服和旧控制台，等它们完全关闭再复查。仍被占用时重启电脑再检测。";
     case "CRC":return "暂停部署。先把重要数据备份到其他健康磁盘。如有反复读盘错误，先检查磁盘。确认存储正常后，用 Steam → 属性 → 已安装文件 → 验证完整性，或 EA app → 管理 → 修复。";
     case "SPACE":return "检查游戏盘与系统盘剩余空间，腾出空间后再部署。不要删除存档或未知的 ModData。";
-    case "LINK":case "FILE":case "FOLDER":case "OFFLINE":case "PATH":return "在首次配置中选择真实的本地游戏目录，核对同名目录、链接和云端占位文件。不要删除链接目标。";
+    case "LINK":case "FILE":case "FOLDER":case "OFFLINE":case "PATH":return "在配置向导中选择真实的本地游戏目录，核对同名目录、链接和云端占位文件。不要删除链接目标。";
     case "VERSION":case "SIZE":return "可能是作者更新、混装或文件异常。保留现有文件，核对作者版本。未确认适配前不要降级或手动替换 DLL。";
     default:return "先确认游戏路径和版本。单人目录不完整时备份进度，使用配套原包重新部署。";
    }

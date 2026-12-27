@@ -55,22 +55,30 @@ partial class App {
    stack.Children.Add(box);
  }
  async void ShowBots(string message=null){
-   int number=++scanNumber;
-   var host=pages[4];host.Children.Clear();
-   var body=GridOf("*,16,362","A,A,A");
-   body.Margin=new Thickness(25,17,25,18);
-   var scroll=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
-   host.Children.Add(scroll);
-   var bar=GridOf("*,A","A");Grid.SetColumnSpan(bar,3);
-   Add(bar,Label("单人离线   /   快速开局",21,"203F38",true));
+   if(busy||deploying||lib==null||page!=4&&page!=PatchPage)return;
+   lastPlan=null;primaryBot=null;int number=++scanNumber;
+   bool panelView=page==PatchPage;
+   var host=pages[panelView?PatchPage:4];host.Children.Clear();
+   var frame=GridOf("*","A,*,A");frame.Margin=new Thickness(26,17,26,16);Add(host,frame);
+   var body=GridOf("*,16,354","A");
+   var scroll=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Margin=new Thickness(0,13,0,13)};
+   Add(frame,scroll,1);
+   var bar=GridOf("*,A","A");
+   var heading=new StackPanel();
+   Add(heading,Label(panelView?"AI Patch 控制台":"启动游戏  /  单人离线",22,"203F38",true));
+   Add(heading,Label(panelView?"用作者工具导入 MSK，设置地图和人机。无需填写 AI 密钥。":"先检查组件，再选是否加载模组。确认后才会启动。",13,"567269"),0,0,4);
+   Add(bar,heading);
    var scanActions=Horizontal();
    scanActions.Children.Add(ActionBtn("指定查找目录",PickSearch));
    var refresh=ActionBtn("重新检测",()=>ShowBots());refresh.Margin=new Thickness(8,0,0,0);
-   scanActions.Children.Add(refresh);Add(bar,scanActions,0,1);Add(body,bar);
+   scanActions.Children.Add(refresh);Add(bar,scanActions,0,1);Add(frame,bar);
    var left=new StackPanel();var right=new StackPanel();
-   Add(body,Card(left,21),1,0,13);Add(body,Card(right,21),1,2,13);
-   var lower=GridOf("*,A","A");var strip=Card(lower,16);Grid.SetColumnSpan(strip,3);Add(body,strip,2,0,13);
-   var pending=Para("正在核对游戏、MSK 和控制台文件…",14);left.Children.Add(pending);
+   Add(body,Card(left,21));Add(body,Card(right,21),0,2);
+   var lower=GridOf("*,A","A");var strip=Card(lower,16);Add(frame,strip,2);
+   var pending=Para("正在检查游戏目录、MSK 和配套控制台。大目录需要多等一会儿…",14);left.Children.Add(pending);
+   Add(right,Label("正在核对版本",16,"203F38",true));
+   Add(right,Para("这里只读本地文件，不会下载或启动。",13),0,0,8);
+   Add(lower,Para(message??"检测完成后，这里会显示下一步操作。"));
    BotPlan plan;
    try{
     var game=lib.Game;string pick=botZip,extra=searchFolder;bool legacy=classic;
@@ -80,12 +88,21 @@ partial class App {
     plan=preview?BotPlan.Inspect(game,BotKit.Home,pick,legacy,extra):
        await Task.Run(()=>BotPlan.Inspect(game,BotKit.Home,pick,legacy,extra));
    }catch(Exception ex){
-    pending.Text="未能完成检查，请点右上角「一键诊断」。\n"+ex.Message;right.Children.Add(ActionBtn("重新选择 AI 包",PickKit));
-    right.Children.Add(ActionBtn("清除手动选择",ForgetBot));return;
+    if(number!=scanNumber)return;
+    pending.Text="检查停在这里，未启动任何程序。\n"+ex.Message;
+    right.Children.Clear();lower.Children.Clear();
+    Add(right,Label("下一步",16,"203F38",true));
+    Add(right,Para("如果刚移动过文件，可以重新指定位置。否则先打开诊断看游戏目录检查。"),0,0,7);
+    Add(right,ActionBtn("重新选择 AI Patch 原包",PickKit),0,0,12);
+    Add(right,ActionBtn("清除手动选择",ForgetBot),0,0,8);
+    Add(lower,Para("请优先处理诊断中标出的文件。"));
+    Add(lower,ActionBtn("一键诊断",Diagnostics,true),0,1);return;
    }
-   if(number!=scanNumber||page!=4)return;
+   if(number!=scanNumber||page!=(panelView?PatchPage:4))return;
+   lastPlan=plan;
+   var intent=NextOffline(plan,panelView);
    bool hasMods=lib.Active.Any(),useMods=hasMods&&(botMods??true);
-   left.Children.Clear();
+   left.Children.Clear();right.Children.Clear();lower.Children.Clear();
    Add(left,Label("安装检查",17,"203F38",true));
    BotRow(left,"01","战地 1   ·   Windows x64","已找到游戏程序、Data 和 Patch 的必要文件。","已定位",true);
    BotRow(left,"02","MSK Alpha "+plan.Kit.Msk,plan.RootIssue??(plan.Installed?"检测到匹配的组件和导航资源。":
@@ -104,9 +121,9 @@ partial class App {
        plan.Saved.Folder!=null?"已记住查找目录  "+plan.Saved.Folder:"已记住原始 ZIP，下次启动时重新校验。");
      Add(left,Para(info,12,plan.Saved.Notice==null?"567269":"904310"),0,0,8);
    }
-   if(plan.Source==null)Add(left,Para("已查找程序、游戏及 MOD、FieldKit 缓存、下载和桌面常用位置。可指定其他目录。",12),0,0,8);
-   var tools=Horizontal();Add(left,tools,0,0,17);
-   if(plan.Available||plan.Issue!=null)tools.Children.Add(ActionBtn(plan.Available?"更换 AI 包":"选择 AI 原包",PickKit));
+   if(plan.Source==null)Add(left,Para("默认查找程序、游戏、MOD、缓存、下载和桌面。若另存到别处，请点「指定查找目录」。",12),0,0,8);
+   var tools=new WrapPanel{Orientation=Orientation.Horizontal};Add(left,tools,0,0,14);
+   if(plan.Available||plan.Issue!=null)tools.Children.Add(ActionBtn(plan.Available?"更换 AI 原包":"选择 AI 原包",PickKit));
    if(!plan.Installed&&plan.Issue==null){
      var choose=ActionBtn(plan.Kit==BotKit.Alpha4?"切到 MSK 0.5.1":"使用 MSK 0.4 组合",()=>RememberBot(null,false,plan.Kit!=BotKit.Alpha4));
      choose.Margin=new Thickness(plan.Available?8:0,0,0,0);tools.Children.Add(choose);
@@ -114,39 +131,70 @@ partial class App {
    if(plan.Original!=null&&!plan.Installed){
      var path=ActionBtn("复制 MSK 原包路径",()=>{Clipboard.SetText(plan.Original);botNotice.Text="已复制候选 ZIP 路径，核对来源后可粘贴进控制台的导入框。";});path.Margin=new Thickness(8,0,0,0);tools.Children.Add(path);
    }
-   Add(right,Label("本次启动",17,"203F38",true));
-   var mode=new CheckBox{IsChecked=useMods,IsEnabled=hasMods,Foreground=B("23473F"),FontSize=14,FontWeight=FontWeights.SemiBold,Content="加载 FieldKit 方案   ·   "+lib.Active.Count()+" 个模组"};
+   if(panelView){
+     Add(right,Label("在控制台里可以做什么？",17,"203F38",true));
+     Add(right,Para("第一次安装",14,"23473F",true),0,0,16);
+     Add(right,Para("打开 AI Patch 后，到「高级与日志 → 原版离线模组导入」选择作者提供的 MSK 原包。"),0,0,5);
+     Add(right,Para("想改对局设置",14,"23473F",true),0,0,14);
+     Add(right,Para("在控制台里选择地图、模式和人数，保存后关闭控制台。回到这里点「重新检测」。"),0,0,5);
+     Add(right,ActionBtn("去检查游戏启动条件  →",()=>NavigateTo(4)),0,0,14);
+   }else{
+   Add(right,Label("本次使用的资源",17,"203F38",true));
+   var mode=new CheckBox{IsChecked=useMods,IsEnabled=hasMods,Foreground=B("23473F"),FontSize=14,FontWeight=FontWeights.SemiBold,Content="加载当前勾选的 "+lib.Active.Count()+" 个模组"};
    var choice=Horizontal();choice.IsEnabled=hasMods;choice.Opacity=hasMods?1:0.65;
    choice.Children.Add(mode);var caption=Label(mode.Content.ToString(),14,"23473F",true);choice.Children.Add(caption);
    caption.Cursor=System.Windows.Input.Cursors.Hand;
    Add(right,choice,0,0,10);
    var explain=Para("");Add(right,explain,0,0,6);
    Action update=()=>{
-    useMods=mode.IsChecked==true;
-    explain.Text=useMods?(DeployPack.Matches(lib)?"复用已部署资源。":"按当前勾选自动构建资源，不改写已保存方案。"):hasMods?"使用原游戏资源，无需 Frosty。":"当前使用原游戏资源。如需加载模组，请先在「本地模组」勾选。";
+    useMods=hasMods&&mode.IsChecked==true;
+    explain.Text=useMods?(DeployPack.Matches(lib)?"复用上次部署的 FieldKit 资源。":"确认后会先按当前勾选部署资源，保留已保存的勾选和顺序。"):hasMods?"这次用原版游戏资源，不加载勾选的模组。":"这次用原版游戏资源。想加载模组，请先到「本地模组」勾选。";
+    if(primaryBot!=null&&intent==OfflineIntent.Start)primaryBot.Content=LaunchLabel(plan,useMods);
    };
    update();mode.Click+=(s,e)=>{botMods=mode.IsChecked==true;update();};
-   caption.MouseLeftButtonUp+=(s,e)=>{mode.IsChecked=mode.IsChecked!=true;botMods=mode.IsChecked==true;update();};
+   caption.MouseLeftButtonUp+=(s,e)=>{if(!hasMods)return;mode.IsChecked=mode.IsChecked!=true;botMods=mode.IsChecked==true;update();};
    Add(right,new Border{Background=B("DDE3D9"),Height=1},0,0,15);
-   Add(right,Label(plan.Installed?"开局前请确认":"第一次安装",15,"23473F",true),0,0,14);
-   Add(right,Para(plan.Installed?"关闭游戏和旧控制台。单人启动会暂时切换资源方案，命令返回后恢复原设置。":
-    "从作者取得配套 MSK。打开控制台，在「高级与日志 → 原版离线模组导入」选择原包，完成后关闭控制台并重新检测。"),0,0,7);
+   Add(right,Label(plan.Installed?"开始之前":"先安装基础人机组件",15,"23473F",true),0,0,14);
+   Add(right,Para(plan.Installed?"退出游戏和旧控制台。启动时暂时切换资源，命令返回后恢复原设置。":
+     "先从作者获取 MSK 和 AI Patch。在「AI Patch」页打开控制台，导入 MSK 原包后再回这里。"),0,0,7);
+   Add(right,ActionBtn("查看 AI Patch 控制台  →",()=>NavigateTo(PatchPage)),0,0,13);
+   }
    var links=Horizontal();Add(right,links,0,0,13);
    links.Children.Add(ActionBtn("MSK 作者动态",()=>Site("https://space.bilibili.com/519603070/dynamic")));
    var ai=ActionBtn("AI 作者动态",()=>Site("https://space.bilibili.com/456388089/dynamic"));ai.Margin=new Thickness(8,0,0,0);links.Children.Add(ai);
    Add(right,Para("仅限离线使用。校验一致不代表安全，遇安全软件告警请停止并核实。",12,"904310"),0,0,14);
-   botNotice=Para(message??(plan.Issue!=null?"点「一键诊断」查看处理步骤、备份进度并核对版本。不要覆盖原文件。":(!plan.Available?"需要匹配版本的 AI 控制台原包。":plan.CanStart?"准备就绪。启动前会列出将要执行的操作。":"先在作者控制台完成基础人机组件导入。")),13);
-   botNotice.Margin=new Thickness(0,0,14,0);Add(lower,botNotice);
-   var buttons=Horizontal();Add(lower,buttons,0,1);
-   if(plan.Issue!=null){
-     buttons.Children.Add(ActionBtn("一键诊断",Diagnostics,true));
-     return;
-   }
-   if(plan.CanStart){
-    var open=ActionBtn("参数控制台",()=>RunBots(plan,true,false));open.Margin=new Thickness(0,0,9,0);buttons.Children.Add(open);
-   }
-   string label=!plan.Available?"选择 AI 原包":!plan.CanStart?(plan.Source==null?"下载并打开控制台":"打开作者控制台"):plan.Ready?"启动单人离线":"部署并启动";
-   buttons.Children.Add(ActionBtn(label,()=>{if(!plan.Available)PickKit();else RunBots(plan,!plan.CanStart,useMods);},true));
+   string hint=intent==OfflineIntent.Diagnose?"检测到组件异常。请先看诊断总结，保留现有文件。":
+     intent==OfflineIntent.Locate?"缺少配套 AI Patch。可选作者的原始 ZIP，或指定解压目录。":
+     intent==OfflineIntent.Setup?"还没有配置基础人机组件。请先到 AI Patch 页完成安装。":
+     intent==OfflineIntent.Open?"只打开作者控制台，不会开局。确认前请核对来源。":
+     plan.Ready?"启动条件已通过。请核对准备使用的资源，再确认开局。":"确认后由控制台准备单人环境，再启动离线游戏。";
+   botNotice=Para(message??hint,13);botNotice.Margin=new Thickness(0,0,14,0);Add(lower,botNotice);
+   primaryBot=ActionBtn(intent==OfflineIntent.Diagnose?"一键诊断":intent==OfflineIntent.Locate?"选择 AI 原包":
+     intent==OfflineIntent.Setup?"去 AI Patch 页":intent==OfflineIntent.Open?
+     (plan.Source==null?"下载并打开 AI Patch":"打开 AI Patch 控制台"):LaunchLabel(plan,useMods),
+     ()=>{
+      if(number!=scanNumber||busy||deploying)return;
+      switch(intent){
+        case OfflineIntent.Diagnose:Diagnostics();break;
+        case OfflineIntent.Locate:PickKit();break;
+        case OfflineIntent.Setup:NavigateTo(PatchPage);break;
+        case OfflineIntent.Open:RunBots(plan,true,false);break;
+        case OfflineIntent.Start:RunBots(plan,false,useMods);break;
+      }
+     },true);
+   primaryBot.Height=40;Add(lower,primaryBot,0,1);
+ }
+ Button primaryBot;
+ enum OfflineIntent { Diagnose, Locate, Setup, Open, Start }
+ static OfflineIntent NextOffline(BotPlan plan,bool panel){
+   if(plan.Issue!=null)return OfflineIntent.Diagnose;
+   if(!plan.Available)return OfflineIntent.Locate;
+   if(panel)return OfflineIntent.Open;
+   return plan.CanStart?OfflineIntent.Start:OfflineIntent.Setup;
+ }
+ string LaunchLabel(BotPlan plan,bool mods){
+   if(plan.Source==null)return "下载组件并启动";
+   return !plan.Ready||mods&&!DeployPack.Matches(lib)?"部署并启动离线游戏":"启动离线游戏";
  }
  static bool GameWindow(){
    foreach(string name in new[]{"bf1","bf1_no_drm","BF1OFFLINE"}){
@@ -170,6 +218,8 @@ partial class App {
  }
  async void RunBots(BotPlan plan,bool panel,bool mods){
    if(busy||deploying)return;
+   if(plan==null||plan!=lastPlan||NextOffline(plan,panel)!=(panel?OfflineIntent.Open:OfflineIntent.Start)||
+     page!=(panel?PatchPage:4)||panel&&mods)return;
    var note=botNotice;
    Action<string> progress=s=>w.Dispatcher.Invoke(()=>note.Text=s);
    string result=null;bool submitted=false;
@@ -184,13 +234,13 @@ partial class App {
     var text=plan.Kit.Display+"   ·   MSK "+plan.Kit.Msk+"\n"+lib.Game+"\n\n"+
       (plan.Source==null?"从作者 GitHub 获取补丁并校验。\n":"控制台来源  "+plan.Source+"\n")+
       (plan.Isolate?"将核验文件复制到独立缓存，不带入额外文件。\n":"")+
-      (panel?"仅打开作者控制台，导入和安装由你在控制台确认。":
+      (panel?"仅打开 AI Patch 控制台，不启动游戏。导入和安装由你在控制台确认。":
        (build?"构建 "+lib.Active.Count()+" 个模组到 ModData\\FieldKit。"+BuildTools.Consent+"\n":"")+
        (mods&&lib.Conflicts>0?"注意，存在 "+lib.Conflicts+" 对资源冲突。\n":"")+
        (plan.Ready?"":"运行作者部署命令，写入单人环境。"+(plan.Kit==BotKit.Alpha51?"该命令也会准备独立服文件，不开服。":"")+"\n")+
        "临时选择"+(mods?" FieldKit 方案":"原游戏资源")+"，通过作者控制台启动单人离线，命令返回后恢复原方案。")+
       "\n\n将运行第三方程序。请先退出游戏和旧控制台并备份存档。如果系统报毒或来源不明，请选否。确认继续？";
-    if(!Confirm(text))return;
+    if(!Confirm(text)){note.Text="已取消，未下载、部署或启动。";return;}
     deploying=true;w.IsEnabled=false;
     string selected=botZip,extra=searchFolder;bool old=classic;
     result=await Task.Run(async ()=>{

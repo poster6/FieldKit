@@ -28,11 +28,12 @@ partial class App{
  ProgressBar bar;
  TextBlock countText,subtotal;
  static string Capacity(long n)=>n<1048576?(n/1024d).ToString("0.#")+" KB":n>1073741824?(n/1073741824d).ToString("0.00")+" GB":(n/1048576d).ToString("0.#")+" MB";
+ TextBlock onlineEnvironment;
  void MakeOnline(){
    var root=GridOf("*","72,*,68");pages[1].Children.Add(root);
    var header=GridOf("*,188,10,A,A,A,A");header.Margin=new Thickness(26,0,26,0);Add(root,header);
    var stack=new StackPanel{VerticalAlignment=Center};Add(header,stack);
-   Add(stack,Label("在线发现",20,"1C4339",true));Add(stack,Label(Catalog.Key(lib),12,"61776B"),0,0,3);
+   Add(stack,Label("在线发现",20,"1C4339",true));Add(stack,onlineEnvironment=Label("",12,"61776B"),0,0,3);
    keyword=Input("");keyword.MaxLength=44;keyword.ToolTip="关键词会用于 GitHub 和 B 站检索。留空查找战地 1 模组，或输入武器、载具、作者等。";
    keyword.KeyDown+=(s,e)=>{if(e.Key==Key.Enter)RunScan();};
    var query=new Grid();Add(header,query,0,1);query.Children.Add(keyword);

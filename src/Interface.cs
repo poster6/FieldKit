@@ -19,13 +19,18 @@ using static System.Windows.VerticalAlignment;
 namespace FieldKit{
 partial class App{
  Options settings=Options.Load();
- Banner art=new Banner();
- Banner planes=new Banner{Aircraft=true,IsHitTestVisible=false};
+ const int HomePage=5,PatchPage=6;
+ bool opening,checkedOnline,checkedRecover;
+ string startNote;
+ TextBlock reading;
+ BotPlan lastPlan;
+ readonly int[] navOrder={HomePage,0,4,PatchPage,1,2,3};
+ readonly string[] navTitles={"本地模组","在线发现","AI 分析","外观与账号","启动游戏","首页","AI Patch"};
  static bool preview;
  Grid[] pages;int page;
  bool busy;
  CancellationTokenSource stop;
- Button[] nav=new Button[5];
+ Button[] nav=new Button[7];
  TextBox endpoint,model,sources;
  PasswordBox password;
  CheckBox auto,lookup;
@@ -55,30 +60,77 @@ partial class App{
    e.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.58,1,TimeSpan.FromMilliseconds(190)));
  }
  void Effects(){
-   var t=new TranslateTransform();planes.RenderTransform=t;
-   if(settings.Effects&&!preview){
-     Func<double,double,DoubleAnimation> anim=(n,s)=>new DoubleAnimation(-n,n,TimeSpan.FromSeconds(s)){
-        AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
-     t.BeginAnimation(TranslateTransform.XProperty,anim(13,6.4));t.BeginAnimation(TranslateTransform.YProperty,anim(4,3.1));
-   }
    Btn("Fx").Content=settings.Effects?"动效 · 开":"动效 · 关";
    Btn("Audio").Content=settings.Sound?"音效 · 开":"音效 · 关";
    Text("Connection").Text=settings.Ready?(connected?"●  ":"○  ")+settings.Label:"基础模式  ·  免登录";
  }
- void Page(int p){
-   if(busy&&p!=page)return;
-   page=p;
-   for(int i=0;i<pages.Length;i++){
-     pages[i].Visibility=i==p?Visibility.Visible:Visibility.Collapsed;
-     nav[i].Foreground=B(i==p?"FFE2AB":"BFDBD1");nav[i].Background=B(i==p?"254B41":"173730");
+ void FitWindow(){
+   if(w.ActualWidth<=0||w.ActualHeight<=0)return;
+   var shell=El<Grid>("Shell");
+   double scale=Math.Max(.53,Math.Min(1,Math.Min((w.ActualWidth-18)/1060,(w.ActualHeight-40)/640)));
+   if(Math.Abs(shell.LayoutTransform.Value.M11-scale)>.0005)
+     shell.LayoutTransform=scale>=.999?Transform.Identity:new ScaleTransform(scale,scale);
+ }
+ bool RequireLibrary(){
+   if(lib!=null&&!opening)return true;
+   Page(HomePage);
+   if(!opening)Guide();
+   return false;
+ }
+ void DrawNav(){
+   for(int i=0;i<nav.Length;i++){
+     var b=nav[i];bool selected=i==page;
+     b.Foreground=B(selected?"0B695F":"23473F");
+     b.Background=Brushes.Transparent;
+     b.BorderBrush=selected?B("0B695F"):Brushes.Transparent;
+     b.FontWeight=selected?FontWeights.Bold:FontWeights.Normal;
    }
-   var u=El<Border>("Underline");
-   double prior=(u.RenderTransform as TranslateTransform)?.X??0;
-   var trans=new TranslateTransform(p*116,0);u.RenderTransform=trans;
-   if(!preview&&settings.Effects)trans.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(prior,p*116,TimeSpan.FromMilliseconds(210)){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}});
+   El<Border>("Veil").Visibility=page==HomePage?Visibility.Collapsed:Visibility.Visible;
+   Btn("Brand").IsEnabled=Btn("Guide").IsEnabled=Btn("Diagnostics").IsEnabled=!busy&&!opening&&!deploying;
+ }
+ void NavigateTo(int p){
+   if(busy||deploying||opening&&p!=HomePage)return;
+   if(p!=HomePage&&p!=3&&!RequireLibrary())return;
+   Page(p);
+   if(preview||lib==null)return;
+   if(p==0&&!checkedRecover){checkedRecover=true;if(!lib.Dirty)Recover(false);}
+   if(p==1&&!checkedOnline){
+     checkedOnline=true;
+     if(settings.Auto&&catalog.When==null)RunScan();
+   }
+   if(p==2&&settings.Cli&&!connected&&String.IsNullOrEmpty(statusCLI))CheckStartup();
+ }
+ void Page(int p){
+   if(busy&&p!=page||deploying)return;
+   if(p!=HomePage&&p!=3&&(lib==null||opening))p=HomePage;
+   if(page!=p)scanNumber++;
+   page=p;
+   for(int i=0;i<pages.Length;i++)pages[i].Visibility=i==p?Visibility.Visible:Visibility.Collapsed;
+   DrawNav();
+   if(p==HomePage)RenderHome();
+   if(p==1){onlineEnvironment.Text=Catalog.Key(lib);ShowItems();RefreshPick();}
+   if(p==4||p==PatchPage)ShowBots();
    Animate(pages[p]);
-   if(p==1){ShowItems();RefreshPick();}
-   if(p==4)ShowBots();
+ }
+ async void OpenLibrary(bool afterGuide){
+   opening=true;lib=null;checkedRecover=false;startNote=null;
+   Text("PathText").Text="只读检查游戏目录和模组库…";Text("PathText").ToolTip=null;
+   Page(HomePage);
+   try{
+     // One pass over the actual library, with UI progress even for very large packages.
+     IProgress<string> progress=new Progress<string>(msg=>{if(opening&&reading!=null)reading.Text=msg;});
+     var state=await Task.Run(()=>FirstRun.Inspect((i,total)=>progress.Report("正在读取第 "+i+" / "+total+" 个模组，大包会多用一点时间。")));
+     if(!w.IsLoaded)return;
+     startNote=state.Hint;
+     if(state.Db!=null){
+       UseStore(state.Db);
+       if(afterGuide&&startNote==null)startNote="配置已保存。请选择下面的一项继续。";
+     }else Text("PathText").Text="还没有可用的游戏和模组目录";
+   }catch(Exception ex){lib=null;startNote="库读取未完成，请用「配置向导」重新定位。"+ex.Message;}
+   finally{
+     opening=false;
+     if(w.IsLoaded)Page(HomePage);
+   }
  }
  Button ActionBtn(string text,Action run,bool green=false){
    var b=new Button{Content=text,VerticalAlignment=Center,Padding=new Thickness(13,0,13,0)};
@@ -102,24 +154,25 @@ partial class App{
  static StackPanel Horizontal()=>new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=Center};
  static TextBox Input(string value,int height=36)=>new TextBox{Text=value,Height=height,Padding=new Thickness(9,5,9,5),VerticalContentAlignment=Center,Foreground=B("23483D"),BorderBrush=B("CBD9D1"),FontSize=14};
  void Setup(){
-   El<Grid>("Hero").Children.Insert(1,planes);
-   pages=new[]{El<Grid>("LocalPage"),El<Grid>("Online"),El<Grid>("Settings"),El<Grid>("Appearance"),El<Grid>("Bots")};
-   for(int i=0;i<nav.Length;i++){
-     int index=i;var b=nav[i]=ActionBtn("",()=>Page(index));
-     var line=Horizontal();var icon=new TextBlock{FontFamily=new FontFamily("Segoe MDL2 Assets"),Text=new[]{"\uE8B7","\uE774","\uE713","\uE790","\uE7FC"}[i],VerticalAlignment=Center,Margin=new Thickness(0,0,8,0)};
-     line.Children.Add(icon);line.Children.Add(new TextBlock{Text=new[]{"本地模组","在线发现","AI 设置","外观与账号","离线人机"}[i]});
-     b.Content=line;b.FontWeight=FontWeights.SemiBold;b.FontSize=14;b.BorderThickness=new Thickness(0);b.Height=46;b.Width=116;
+   pages=new[]{El<Grid>("LocalPage"),El<Grid>("Online"),El<Grid>("Settings"),El<Grid>("Appearance"),El<Grid>("Bots"),El<Grid>("HomePage"),El<Grid>("ConsolePage")};
+   Click("Brand",()=>NavigateTo(HomePage));
+   foreach(int index in navOrder){
+     var b=nav[index]=ActionBtn(navTitles[index],()=>NavigateTo(index));
+     b.FontSize=14;b.BorderThickness=new Thickness(0,0,0,3);b.Height=65;
+     b.MinWidth=index==HomePage?60:82;
+     b.Padding=new Thickness(12,3,12,0);
+     b.ToolTip=new[]{"选择、排序和部署模组","查找模组与作者新动态","可选的联网分析，与离线人机无关","切换界面主题，管理 B 站登录","检查离线组件，确认后开局","看操作步骤和当前状态","打开人机参数控制台，不启动游戏"}[index];
      El<StackPanel>("Navigate").Children.Add(b);
    }
    try{click=Tone(false);music=Tone(true);}catch{}
    w.AddHandler(ButtonBase.ClickEvent,new RoutedEventHandler((s,e)=>Play()),true);
    Click("Fx",()=>{settings.Effects=!settings.Effects;Effects();settings.Save();});
    Click("Audio",()=>{settings.Sound=!settings.Sound;Effects();settings.Save();});
-   MakeSettings();MakeOnline();MakeAppearance();Effects();Page(0);
-   w.Loaded+=(s,e)=>{if(preview)return;Recover(false);if(FirstRun.Guided){if(lib.Mods.Count==0)Page(4);return;}if(settings.Auto){Page(1);RunScan();}else{if(lib.Independent&&lib.Mods.Count==0)Page(4);if(settings.Cli)CheckStartup();}};
+   MakeSettings();MakeOnline();MakeAppearance();Effects();Page(HomePage);
+   w.Loaded+=(s,e)=>{FitWindow();if(!preview&&lib==null)OpenLibrary(false);};
  }
  void Busy(bool activeJob){
-   busy=activeJob;foreach(var b in nav)b.IsEnabled=!busy;
+   busy=activeJob;foreach(var b in nav)b.IsEnabled=!busy;DrawNav();
    if(busy){stop=new CancellationTokenSource();}else{stop?.Dispose();stop=null;}
    pages[2].IsEnabled=!busy;
    webButton.IsEnabled=!busy;find.IsEnabled=!busy;keyword.IsEnabled=!busy;

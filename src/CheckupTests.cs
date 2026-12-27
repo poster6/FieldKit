@@ -263,7 +263,7 @@ partial class App {
    Test(!report.Contains(root)&&!report.Contains("private-api-value")&&!report.Contains(db.Dir)&&!report.Contains("玩家改名")&&!report.Contains("Solo_old")&&!report.Contains("before_alpha_0123"),"no paths / personal data in diagnosis");
    Test(report.Contains("0.8.2")&&report.Contains("bf1bot.dll")&&report.Contains("VERSION"),"actionable report");
    Test(Checkup.Scan(game,db.Dir,null,false,null,0,0,0,"CRC").Steps.First().Contains("磁盘"),"CRC priority");
-   var ui=new App(db);
+   var ui=new App(db);ui.Page(0);
    ui.lib.Game=game;
    var fixture=Path.Combine(root,"resources-5-7.fbmod");
    ui.lib.LinkedDir=root;

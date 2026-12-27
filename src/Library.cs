@@ -150,7 +150,7 @@ partial class Store {
  }
  public static bool ValidName(string s)=>!string.IsNullOrWhiteSpace(s)&&s.Length<=80&&s==s.Trim()&&!s.EndsWith(".")&&
    s.IndexOfAny(Path.GetInvalidFileNameChars())<0 && !Regex.IsMatch(s,@"^(con|prn|aux|nul|com\d|lpt\d)(\.|$)",RegexOptions.IgnoreCase);
- public void Open(string choose=null){
+ public void Open(string choose=null,Action<int,int> progress=null){
    if(!File.Exists(Config))throw new IOException("未找到方案，请重新定位战地 1。");
    Regular(Config);
    string stamp=Sha(Config);
@@ -172,21 +172,23 @@ partial class Store {
    if(Current==null||!Packs.ContainsKey(Current)) Current=Packs.Keys.FirstOrDefault();
    if(Current==null||!ValidName(Current))throw new IOException("没有可用的 方案。");
    Stamp=stamp;
-   Parse((string)Packs[Current]);Original=Spec();
+   Parse((string)Packs[Current],progress);Original=Spec();
  }
- void Parse(string value){
+ void Parse(string value,Action<int,int> progress=null){
    var list=new List<Mod>();
    var all=Directory.EnumerateFiles(Dir,"*.fbmod").Where(x=>Same(Path.GetExtension(x),".fbmod")).ToDictionary(x=>Path.GetFileName(x),StringComparer.OrdinalIgnoreCase);
+   int total=all.Count,read=0;
+   Mod ReadOne(string file){progress?.Invoke(++read,total);return Mod.Read(file);}
    var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
    foreach(string entry in (value??"").Split(new[]{'|'},StringSplitOptions.RemoveEmptyEntries)){
       int i=entry.LastIndexOf(':');bool on=false;
       if(i<=0||!bool.TryParse(entry.Substring(i+1),out on))throw new IOException("存在无法识别的方案格式，为防止丢失内容已停止编辑。");
       string name=entry.Substring(0,i);
       if(!ValidFile(name)||!seen.Add(name))throw new IOException("方案中存在嵌套路径或重复条目，请先核对原配置。");
-      Mod m=all.ContainsKey(name)?Mod.Read(all[name]):new Mod(name){Issue="文件缺失或集合包"};
+      Mod m=all.ContainsKey(name)?ReadOne(all[name]):new Mod(name){Issue="文件缺失或集合包"};
       m.Listed=true;m.On=on;list.Add(m);all.Remove(name);
    }
-   foreach(var p in all.Values.OrderBy(x=>x))list.Add(Mod.Read(p));
+   foreach(var p in all.Values.OrderBy(x=>x))list.Add(ReadOne(p));
    Mods=list;Compare();
  }
  public void RestorePreview(string file){

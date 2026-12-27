@@ -88,7 +88,7 @@ sealed class Checkup {
        if(plan.Source==null&&!string.IsNullOrEmpty(plan.SourceHint))c.Steps.Add(plan.SourceHint);
        c.Source="配套原包查找  ·  "+plan.SourceStatus;
        c.CanLocate=plan.Source==null;
-     }catch(Exception e)when(Locations.Skip(e)){c.Source="当前选择无法核验，请回到离线人机页重新选择配套原包。";}
+     }catch(Exception e)when(Locations.Skip(e)){c.Source="当前选择无法核验，请回到 AI Patch 页重新选择配套原包。";}
      c.AuthorHint=VersionWatch.Local(game,extra??BotLocation.Load(BotKit.Home,game).Folder,ai?.Hash);
      try{c.Frost=BuildTools.FindFrosty(game,mods,localization);}
      catch(Exception e)when(Locations.Skip(e)){
@@ -111,14 +111,14 @@ sealed class Checkup {
      c.Steps.Add(Probe.Advice(code));
    }
    if(!crc&&!baseBad&&issues.All(x=>x=="MISSING"||x=="SHORT")){
-     if(fresh)c.Steps.Add("尚未识别 MSK。只管理模组可跳过。需要人机时先从作者获取配套原包，按「离线人机」引导导入。");
+     if(fresh)c.Steps.Add("尚未识别 MSK。只管理模组可跳过。需要人机时先从作者获取配套原包，按「AI Patch」引导导入。");
      else if(issues.Count>0)c.Steps.Add("退出游戏和控制台，先备份。核实来源、版本和安全状态后再用配套作者安装包重新部署。若失败请保留原文件和首次报错。");
-     else if(!c.HasSolo)c.Steps.Add("尚未创建单人目录。在「离线人机」选择配套原包，确认后部署。");
+     else if(!c.HasSolo)c.Steps.Add("尚未创建单人目录。在「启动游戏」选择配套原包，确认后部署。");
    }
    if(c.Layout!=null&&(c.Layout.Different||c.Layout.Tools>1))c.Steps.Add(c.Layout.Advice);
-   if(!crc&&c.CanLocate&&!fresh)c.Steps.Add("点「指定查找目录」定位作者解压目录，也可在「离线人机」手选配套 ZIP。选择位置不会替换单人 DLL。");
+   if(!crc&&c.CanLocate&&!fresh)c.Steps.Add("点「指定查找目录」定位作者解压目录，也可在「AI Patch」手选配套 ZIP。选择位置不会替换单人 DLL。");
    if(!crc&&last!="FROSTY"&&active>0&&c.Frost!=null&&c.Frost.Path==null)c.Steps.Add("构建模组时需要寒霜组件。可在下方选择 ZIP 或原管理器，或确认部署时下载。");
-   if(!crc&&total==0)c.Steps.Add("以前用过寒霜？点「重新定位 → 沿用寒霜方案」，选择原配置或 mods.json，再指定原来的 .fbmod 文件夹。");
+   if(!crc&&total==0)c.Steps.Add("以前用过寒霜？点「重新定位 → 用过 Frosty，沿用原方案」，选择原配置或 mods.json，再指定原来的 .fbmod 文件夹。");
    if(!crc&&invalid>0)c.Steps.Add("本地模组页切到「待检查」，核对丢失或无法读取的模组。");
    return c;
  }

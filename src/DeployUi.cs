@@ -8,7 +8,7 @@ using Microsoft.Win32;
 namespace FieldKit {
 partial class App {
  bool deploying;
- string StarterHint()=>lib.Mods.Count==0?"用过寒霜？点上方「第一次启动吗？」接入原方案。":lib.Independent?"独立模组库  ·  勾选后点「一键部署」。":"按当前勾选部署到独立的 FieldKit 方案。";
+ string StarterHint()=>lib.Mods.Count==0?"用过 Frosty？点「配置向导」找回方案。":lib.Independent?"勾选模组 → 一键部署。准备好后再去「启动游戏」。":"按当前勾选部署到独立的 FieldKit 方案。";
  async void Deploy(){
    if(busy||deploying)return;
    try{
@@ -52,10 +52,10 @@ partial class App {
      try{lib.Save(lib.Current);}catch(Exception ex){throw new IOException("资源已部署，保存独立方案时出错。"+ex.Message);}
     }
     Maintenance.Log(lib,"deploy.ok");Render(true);
-    Info("已部署到 ModData\\FieldKit  ·  切到「离线人机」即可检查启动环境。");
+    Info("已部署到 ModData\\FieldKit  ·  切到「启动游戏」即可检查启动环境。");
     var bot=File.Exists(Path.Combine(lib.Game,@"BF1BOT_Alpha_Solo\bf1bot.dll"));
     MessageBox.Show(w,"已生成 "+enabled.Length+" 个模组的资源。\n"+DeployPack.Target(lib)+
-      (bot?"\n\n检测到单人组件文件。可在「离线人机」页勾选加载 FieldKit 方案。":"\n\n当前未检测到常用的 MSK 单人组件。离线人机还需另备兼容环境和加载器。")+
+      (bot?"\n\n检测到单人组件文件。可在「启动游戏」页勾选加载 FieldKit 方案。":"\n\n当前未检测到常用的 MSK 单人组件。离线人机还需另备兼容环境和加载器。")+
       "\n未启动游戏，未验证实际加载。"+(lib.Dirty?"\n如需记住本次勾选，请点击「保存方案」。":""),"FieldKit · 部署完成");
    }catch(Exception ex){Render(true);Info("请查看部署提示。");Error(ex);}
    finally{deploying=false;w.IsEnabled=true;}

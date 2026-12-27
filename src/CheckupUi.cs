@@ -193,7 +193,8 @@ partial class App {
      }
      if(scan.HasSolo&&scan.Layout!=null)ButtonOn(ops,"备份单人进度与配置",()=>_=Backup());
      ButtonOn(ops,"重新定位",()=>Leave(Guide));
-     ButtonOn(ops,"离线人机",()=>Leave(()=>Page(4)));
+     ButtonOn(ops,"启动前检查",()=>Leave(()=>NavigateTo(4)));
+     ButtonOn(ops,"AI Patch 控制台",()=>Leave(()=>NavigateTo(PatchPage)));
      if(scan.Last!="CRC"&&scan.CanLocate)
        ButtonOn(ops,"指定查找目录",()=>Leave(()=>{Page(4);PickSearch();}));
      if(lastIncident!=null||lastBuild!=null)ButtonOn(ops,"清除上次操作提示",()=>{lastIncident=null;lastBuild=null;_=Load();});
@@ -298,7 +299,7 @@ partial class App {
    win.Loaded+=(sender,args)=>_=Load();
    win.Closing+=(sender,args)=>{if(writing){args.Cancel=true;return;}closed=true;cts.Cancel();};
    win.ShowDialog();
-   if(next!=null)next();else if(page==4&&lastIncident!="CRC")ShowBots();
+   if(next!=null)next();else if((page==4||page==PatchPage)&&lastIncident!="CRC")ShowBots();
  }
 }
 }

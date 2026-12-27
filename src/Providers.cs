@@ -78,7 +78,7 @@ partial class App{
    }
    modeBody.Children.Clear();tryAi.Visibility=id=="basic"?Visibility.Collapsed:Visibility.Visible;
    tryAi.Content=id=="codex"?"重新检测":"测试连接";
-   automation.Text=id=="basic"?"启动时自动检查公开更新":"启动时自动查新并进行 AI 分析";
+   automation.Text=id=="basic"?"首次进入「在线发现」时自动查新":"首次进入「在线发现」时自动查新与分析";
    testNote.Text=id==settings.Mode?"当前使用  ·  "+settings.Label:"尚未切换。保存后将替换本版原有的连接设置。";
    if(id=="basic"||id=="codex"){
      bool cli=id=="codex";

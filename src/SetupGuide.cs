@@ -20,19 +20,36 @@ sealed partial class SetupGuide {
  int page,mode; // 0 Frosty, 1 new, 2 saved, 3 files only
  List<string> dirs=new List<string>();
  HashSet<string> names=new HashSet<string>();
- static Brush Ink(string code)=>new SolidColorBrush((Color)ColorConverter.ConvertFromString("#"+code));
- static Button Btn(string label,Action action,bool primary=false){
+ readonly bool front;
+ Brush Ink(string code){
+   if(front)switch(code){
+    case "F4F7F5":code="101B26";break;
+    case "193F38":code="172D3D";break;
+    case "FFD18F":case "8B5224":case "994C19":case "9C511A":code="FFB375";break;
+    case "FFFFFF":code="223746";break;
+    case "155647":code="AE420E";break;
+    case "B6CEC8":case "CDDBD6":code="587282";break;
+    case "415E56":code="C9DAE5";break;
+    default:code="F3F7FA";break;
+   }
+   return new SolidColorBrush((Color)ColorConverter.ConvertFromString("#"+code));
+ }
+ Button Btn(string label,Action action,bool primary=false){
    var b=new Button{Content=label,Cursor=System.Windows.Input.Cursors.Hand,Padding=new Thickness(15,7,15,7),
-    Foreground=Ink(primary?"FFFFFF":"1A4941"),Background=Ink(primary?"155647":"FFFFFF"),BorderBrush=Ink(primary?"155647":"B6CEC8"),MinHeight=35};
+    Foreground=primary?Brushes.White:Ink("1A4941"),Background=Ink(primary?"155647":"FFFFFF"),BorderBrush=Ink(primary?"155647":"B6CEC8"),MinHeight=35};
    b.Click+=(s,e)=>{try{action();}catch(Exception ex){MessageBox.Show(Window.GetWindow(b),ex.Message,"FieldKit · 请核对",MessageBoxButton.OK,MessageBoxImage.Warning);}};
    return b;
  }
- internal SetupGuide(Window owner,string current,LibraryHub storage){
+ internal SetupGuide(Window owner,string current,LibraryHub storage,bool dark=false){
+   front=dark;
    hub=storage;
-   win=new Window{Title="FieldKit  /  首次配置",Width=Math.Min(760,SystemParameters.WorkArea.Width-16),Height=Math.Min(615,SystemParameters.WorkArea.Height-25),
+   win=new Window{Title="FieldKit  /  配置向导",Width=Math.Min(760,SystemParameters.WorkArea.Width-16),Height=Math.Min(615,SystemParameters.WorkArea.Height-25),
      WindowStartupLocation=owner==null?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner,
      FontFamily=new FontFamily("Microsoft YaHei UI"),FontSize=14,Background=Ink("F4F7F5")};
-   if(owner!=null)win.Owner=owner;
+   if(owner!=null){
+     win.Owner=owner;
+     foreach(object key in owner.Resources.Keys)win.Resources[key]=owner.Resources[key];
+   }
    var panel=new DockPanel{Background=Ink("F4F7F5")};win.Content=panel;
    var head=new StackPanel{Margin=new Thickness(26,17,20,18)};
    step.Foreground=Ink("FFD18F");step.FontSize=13;step.FontWeight=FontWeights.SemiBold;
@@ -109,10 +126,10 @@ sealed partial class SetupGuide {
    }
  }
  void Start(){
-   Text("选一种配置方式。完成前不会切换模组库。",true);
+   Text("你之前用过 Frosty 管理器吗？按你的情况选一项。",true);
    var ids=hub.History().ToList();
-   var options=new[]{"沿用寒霜方案","从零开始","打开已保存的库","仅定位模组文件"};
-   var notes=new[]{"读取原有勾选和顺序，另存一份方案。适合以前用过 Frosty 的玩家。","只需定位游戏。可以先玩离线人机，也可以稍后导入 .fbmod。","切回之前的 FIELDKIT 库或已接入的方案副本。","找不到原配置时使用。只列出文件，初始不勾选任何模组。"};
+   var options=new[]{"用过 Frosty，沿用原方案","从零开始，建立新方案","打开已保存的库","仅定位模组文件"};
+   var notes=new[]{"读取原有勾选和顺序，另存一份方案。适合以前用过 Frosty 的玩家。","选择游戏里的 bf1.exe，即可创建空库。玩离线人机还要准备 MSK 和 AI Patch。","切回之前的 FIELDKIT 库或已接入的方案副本。","找不到原配置时使用。只列出文件，初始不勾选任何模组。"};
    for(int i=0;i<options.Length;i++){
      if(i==2&&ids.Count==0)continue;
      int n=i;
@@ -196,11 +213,11 @@ sealed partial class SetupGuide {
    if(mode==0&&source.Game==null)Text("导入的是清单或无原路径的配置。请核对游戏与加载顺序。",false,"9C511A");
    if(mode==0)Text("保存 "+source.Packs.Count+" 个方案的勾选与顺序副本，原寒霜配置不变。现有文件原地复用，导入新模组会向此库添加文件。");
    if(mode==0&&source.Game!=null&&!Store.Same(targetGame,source.Game))Text("游戏位置与原配置不同，完成前请再次确认。",false,"994C19");
-   if(mode==1)Text("只使用原游戏资源时不用预装 Frosty。进入「离线人机」后按检查结果操作，缺少 MSK 时先通过作者控制台导入。");
+   if(mode==1)Text("只使用原游戏资源时不用预装 Frosty。进入「启动游戏」后按检查结果操作，缺少 MSK 时先通过作者控制台导入。");
    if(mode==3)Text("只关联此目录，启用项需手动勾选。新导入的文件也会放在这里。");
    if(mode==2)Text("只切换当前库。完成后请检查缺失项和冲突提示。");
    Text("下一步怎么做",true);
-   Text(mode==1?"核对版本搭配。MSK 0.5.1 配 AI Patch 0.8.1 开发版，MSK 0.4 配 0.7.9 公开版。环境就绪后点「启动单人离线」。":"在「本地模组」检查已启用数量和加载顺序，确认后点「一键部署」，再到「离线人机」启动。");
+   Text(mode==1?"核对版本搭配。MSK 0.5.1 配 AI Patch 0.8.1 开发版，MSK 0.4 配 0.7.9 公开版。环境就绪后点「启动离线游戏」。":"在「本地模组」检查已启用数量和加载顺序，确认后点「一键部署」，再到「启动游戏」检查环境。");
    Text("本次只保存库选择，不会自动部署、安装组件或启动游戏。",false,"8B5224");
  }
  void Forward(){
@@ -214,7 +231,7 @@ sealed partial class SetupGuide {
    win.DialogResult=true;
  }
  void Draw(){
-   body.Children.Clear();step.Text="FIELDKIT    /    首次配置        0"+(page+1)+"   /   03";
+   body.Children.Clear();step.Text="FIELDKIT    /    配置向导        0"+(page+1)+"   /   03";
    title.Text=new[]{"你之前用过寒霜管理器吗？","确认游戏和模组的位置","检查配置，准备完成"}[page];
    back.Visibility=page==0?Visibility.Collapsed:Visibility.Visible;
    next.Content=page==2?"完成配置":"下一步";
