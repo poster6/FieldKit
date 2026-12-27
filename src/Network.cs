@@ -22,7 +22,7 @@ class Options {
  public string Endpoint="",Model="",Key="",Sources="",Mode="basic";
  public bool Cli=>Mode=="codex";
  public string Label=>Cli?"Codex CLI":Mode=="deepseek"?"DeepSeek":Mode=="api"?"兼容 API":"基础模式";
- public static string Home=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FieldKit");
+ public static string Home=>Path.Combine(UserData.Local,"FieldKit");
  public static string FileName=>Path.Combine(Home,"options-v4.json");
  public static string Encode(string raw)=>raw==""?"":Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(raw),null,DataProtectionScope.CurrentUser));
  public string Decode()=>Key==""?"":Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(Key),null,DataProtectionScope.CurrentUser));
@@ -95,7 +95,7 @@ static partial class Net {
    ServicePointManager.DefaultConnectionLimit=10;
    var h=new HttpClientHandler{UseCookies=false,AllowAutoRedirect=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate};
    var c=new HttpClient(h){Timeout=Timeout.InfiniteTimeSpan};
-   c.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.6-test5");return c;
+   c.DefaultRequestHeaders.UserAgent.ParseAdd(Release.Agent);return c;
  }
  static readonly HttpClient Http=Client();
  public static bool RepoOK(string name)=>Regex.IsMatch(name??"",@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,70}/[A-Za-z0-9][A-Za-z0-9_.-]{0,110}$")&&!name.Contains("..");

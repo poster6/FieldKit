@@ -20,6 +20,7 @@ try {
     }
     & "$PSScriptRoot\builder\build.ps1" -Libraries $temp
     & "$PSScriptRoot\src\build.ps1" -TestBuild:$TestBuild
+    if($TestBuild){Write-Host 'Test executable: bin\qa\FieldKit.exe'}else{Write-Host 'Distribution executable: FieldKit.exe'}
 } finally {
     Pop-Location
     if($zip){$zip.Dispose()}

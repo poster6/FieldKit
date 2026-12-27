@@ -21,7 +21,7 @@ static class VersionWatch {
  }
  internal static string Local(string game,string extra,string aiHash){
    var labels=new HashSet<string>();int trees=0;
-   foreach(string dir in new[]{Locations.ControllerRoot(extra),game,Path.Combine(game,"MOD"),BotKit.Home,AppDomain.CurrentDomain.BaseDirectory,Locations.Downloads(),Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)}){
+   foreach(string dir in new[]{Locations.ControllerRoot(extra),game,Path.Combine(game,"MOD"),BotKit.Home,AppDomain.CurrentDomain.BaseDirectory,Locations.Downloads(),UserData.Desktop}){
      if(string.IsNullOrEmpty(dir))continue;
      try{
        LibraryHub.LocalOnly(dir);if(Probe.DirectoryState(dir)!="OK")continue;

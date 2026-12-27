@@ -134,15 +134,19 @@ sealed class LibraryHub {
      try{s=Source.Read(PathFor(id));}catch{continue;}
      if(Store.Same(game,s.Game)&&s.Linked!=null)yield return s.Linked;
    }
+#if FIELDKIT_TEST
+   var bases=new List<string>{game,AppDomain.CurrentDomain.BaseDirectory,UserData.Desktop,Locations.Downloads()};
+#else
    foreach(var p in Process.GetProcessesByName("FrostyModManager")){
      string exe=null;using(p){try{exe=p.MainModule.FileName;}catch{}}
      if(exe!=null)yield return FromFile(exe);
    }
    var bases=new List<string>{game,string.IsNullOrEmpty(game)?null:Path.GetDirectoryName(game),AppDomain.CurrentDomain.BaseDirectory,
       Path.GetDirectoryName(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')),
-      Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+      UserData.Desktop,
       Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),
       Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)};
+#endif
    if(!String.IsNullOrEmpty(game))bases.Add(Path.Combine(game,"MOD"));
    foreach(var d in DriveInfo.GetDrives()){
      try{if(d.DriveType==DriveType.Fixed&&d.IsReady)bases.Add(d.Name);}catch(Exception e)when(Locations.Skip(e)){}

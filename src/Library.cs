@@ -143,7 +143,7 @@ partial class Store {
  public static bool Same(string a,string b)=>string.Equals(a,b,StringComparison.OrdinalIgnoreCase);
  static Dict GetGame(Dict doc)=>(Dict)((Dict)doc["Games"])["bf1"];
  public Store(string test=null){
-   string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+   string local=UserData.Local;
    Config=Path.GetFullPath(test??LibraryHub.Live.Active());
    Fixture=test!=null;
    Backup=Path.Combine(test==null?local:Path.GetDirectoryName(Config),"FieldKit","Backups");
@@ -212,7 +212,7 @@ partial class Store {
    if(recognized!=null)ai=recognized.Display;
    Func<string,string,string> field=(p,k)=>{try{Regular(p);if(new FileInfo(p).Length<=1048576)return Convert.ToString(Js().Deserialize<Dict>(File.ReadAllText(p))[k]);}catch{}return "未知";};
    build=field(Path.Combine(Game,"version.json"),"build");
-   pick=field(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BF1BOT-AI-Patch","gui",".gui_state.json"),"launch_profile");
+   pick=field(Path.Combine(UserData.Local,"BF1BOT-AI-Patch","gui",".gui_state.json"),"launch_profile");
    var exe=Path.Combine(Game,"FrostyModManager","FrostyModManager.exe");
    if(File.Exists(exe))fmm=FileVersionInfo.GetVersionInfo(exe).FileVersion;
    return "游戏版本    "+build+"\nFrosty 管理器    "+fmm+"（部署无需安装）"+"\n单人 MSK    "+msk+"\n单人 AI    "+ai+

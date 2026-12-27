@@ -7,8 +7,8 @@ using Microsoft.Win32;
 using System.Web.Script.Serialization;
 namespace FieldKit {
 static class FirstRun {
- public static string Local=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FieldKit","standalone.json");
- public static string Legacy=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Frosty","manager_config.json");
+ public static string Local=>Path.Combine(UserData.Local,"FieldKit","standalone.json");
+ public static string Legacy=>Path.Combine(UserData.Local,"Frosty","manager_config.json");
  public static void Check(string root){
    Store.Regular(root);
    foreach(string part in new[]{@"bf1.exe",@"Data\layout.toc",@"Patch\layout.toc",@"Patch\initfs_Win32"}){

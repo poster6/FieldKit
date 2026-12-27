@@ -8,7 +8,7 @@ $sdk=Get-ChildItem -LiteralPath $sdkRoot -Directory | Where-Object {Test-Path -L
 $csc=Join-Path $sdk.FullName 'Roslyn\bincore\csc.dll'
 $refs=@('mscorlib','System','System.Core','System.Xaml','System.Web.Extensions','System.Xml','System.Net.Http','System.Security','System.IO.Compression','WPF\WindowsBase','WPF\PresentationCore','WPF\PresentationFramework')
 [IO.Directory]::CreateDirectory("$PSScriptRoot/bin")|Out-Null
-$options=@('/noconfig','/nostdlib+','/target:exe','/nologo','/langversion:latest','/platform:x64','/optimize+','/codepage:65001','/out:bin\FieldKit.Build.exe')
+$options=@('/noconfig','/nostdlib+','/target:exe','/nologo','/langversion:latest','/platform:x64','/optimize+','/deterministic+','/codepage:65001','/out:bin\FieldKit.Build.exe')
 foreach($name in $refs){$options+='/r:'+(Join-Path $runtime ($name+'.dll'))}
 foreach($name in 'FrostyControls','FrostyCore','FrostyHash','FrostySdk','Newtonsoft.Json'){$options+='/r:'+(Join-Path $Libraries ($name+'.dll'))}
 dotnet $csc @options (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' | Select-Object -ExpandProperty FullName)

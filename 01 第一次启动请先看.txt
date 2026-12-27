@@ -1,4 +1,4 @@
-﻿FIELDKIT  0.6.6-test5   /   第一次启动请先看
+﻿FIELDKIT  0.6.6-test6   /   第一次启动请先看
 战地 1 离线模组管理器 · Windows x64
 第一作者  GPT-6.3 Astra      联合作者  开个玩啸（B 站）
 项目主页  https://github.com/poster6/FieldKit

@@ -14,7 +14,7 @@ static partial class BuildTools {
 #if FIELDKIT_TEST
  static string Root=>Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"QA-tools");
 #else
- static string Root=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FieldKit","Tools","1063");
+ static string Root=>Path.Combine(UserData.Local,"FieldKit","Tools","1063");
 #endif
  static string Side=>Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Zip);
  static string Cached=>Path.Combine(Root,"verified-"+Zip);
@@ -28,7 +28,7 @@ static partial class BuildTools {
    string tmp=Cached+"."+Guid.NewGuid().ToString("N");
    try{
     using(var client=new HttpClient{Timeout=TimeSpan.FromMinutes(8)}){
-     client.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.6-test5");
+     client.DefaultRequestHeaders.UserAgent.ParseAdd(Release.Agent);
      client.MaxResponseContentBufferSize=83316582;
      var bytes=client.GetByteArrayAsync(Url).GetAwaiter().GetResult();
      using(var data=new MemoryStream(bytes))Verify(data);

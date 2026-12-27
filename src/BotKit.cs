@@ -28,7 +28,7 @@ sealed class BotKit {
  public string Msk,Version,Folder,Bot,Ai,Tree,Zip,Url;
  public int Bytes;
  public string Display=>"AI Patch "+Version+(this==Alpha51?" 开发版":" 公开版");
- public static string Home=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FieldKit","Offline");
+ public static string Home=>Path.Combine(UserData.Local,"FieldKit","Offline");
  static void ListFiles(string root,string dir,List<string> files){
    if(dir.Length-root.Length>160)throw new IOException("控制台路径过深。");
    foreach(string name in Directory.EnumerateFileSystemEntries(dir)){
@@ -119,7 +119,7 @@ sealed class BotKit {
      if(Url==null)throw new IOException("请选择与 0.5.1 配套的 0.8.1 开发版原包。");
      System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
      using(var http=new HttpClient{Timeout=TimeSpan.FromMinutes(4),MaxResponseContentBufferSize=Bytes}){
-      http.DefaultRequestHeaders.UserAgent.ParseAdd("FieldKit-BF1/0.6.6-test5");
+      http.DefaultRequestHeaders.UserAgent.ParseAdd(Release.Agent);
       using(var response=await http.GetAsync(Url,token).ConfigureAwait(false)){
        response.EnsureSuccessStatusCode();
        bytes=await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);

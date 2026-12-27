@@ -67,7 +67,7 @@ static partial class BuildTools {
    yield return Side;yield return Cached;yield return Path.Combine(Root,Zip);
    string down=Locations.Downloads();
    var paths=new List<string>{AppDomain.CurrentDomain.BaseDirectory,game,Path.Combine(game,"MOD"),Path.Combine(game,"MOD","FieldKit下载"),down,
-     Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)};
+     UserData.Desktop};
    if(!string.IsNullOrWhiteSpace(dir)&&Path.GetDirectoryName(dir)!=null)paths.Insert(0,Path.GetDirectoryName(Path.GetDirectoryName(dir)));
    foreach(var folder in paths.Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase)){
      string[] files;

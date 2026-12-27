@@ -97,7 +97,7 @@ sealed class BotPlan {
 }
 // Expose only the user's selected scheme for the duration of the documented launch command.
 sealed class SessionProfile:IDisposable {
- internal static string State=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BF1BOT-AI-Patch","gui",".gui_state.json");
+ internal static string State=>Path.Combine(UserData.Local,"BF1BOT-AI-Patch","gui",".gui_state.json");
  readonly string file,backup,stamp;
  public SessionProfile(string path,string game,string profile){
    file=path;Store.Regular(path);Directory.CreateDirectory(Path.GetDirectoryName(path));

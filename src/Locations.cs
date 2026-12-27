@@ -41,7 +41,11 @@ static class Locations {
      FirstRun.Check(path);return true;
    }catch(Exception e)when(Skip(e)){return false;}
  }
+#if FIELDKIT_TEST
+ internal static string Downloads()=>Path.Combine(UserData.Local,"Downloads");
+#else
  internal static string Downloads()=>Reg(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders","{374DE290-123F-4565-9164-39C4925E467B}")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+#endif
  internal static string Detect(){
    for(var d=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);d!=null;d=d.Parent)
      if(ValidGame(d.FullName))return d.FullName;
@@ -188,7 +192,7 @@ static class Locations {
    s.Siblings(app);
    s.Search(home,2);s.Search(mod,4);s.Search(game,2);
    s.Search(Downloads(),3,true);
-   s.Search(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),2,true);
+   s.Search(UserData.Desktop,2,true);
    return s;
  }
 }

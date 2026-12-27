@@ -112,7 +112,8 @@ class Tests{
   }
   var mixed=new Entry{Asset="mixed.zip",Hash=Store.Sha(dual),Bytes=new FileInfo(dual).Length};
   Check(job.Add(mixed,dual).StartsWith("仅下载"),"mixed blocked");
-  var op=new Options{Mode="api",Endpoint="http://127.0.0.1:18496/v1",Model="mock",Key=Options.Encode("sample-key")};
+  if(!int.TryParse(Environment.GetEnvironmentVariable("FIELDKIT_TEST_PORT"),out int port))port=18496;
+  var op=new Options{Mode="api",Endpoint="http://127.0.0.1:"+port+"/v1",Model="mock",Key=Options.Encode("sample-key")};
   Check(op.Decode()=="sample-key"&&op.Key!="sample-key","DPAPI");
   var entries=new List<Entry>{new Entry{Title="Sample",Body="Support MSK 0.5.1"}};
   int done=Net.Explain(op,entries,"test",System.Threading.CancellationToken.None).GetAwaiter().GetResult();
