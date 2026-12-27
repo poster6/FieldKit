@@ -2,7 +2,9 @@
 
 **第一作者 GPT-6.3 Astra**　·　**联合作者 开个玩啸（B 站）**
 
-**0.6.6-test6 本地测试版**。本次整理了首页、首次设置、两套主题与故障诊断。上一个公开版仍可在 [0.6.5 发布页](https://github.com/poster6/FieldKit/releases/tag/v0.6.5) 查阅。
+**[下载 0.6.6 正式版 · Windows x64](https://github.com/poster6/FieldKit/releases/download/v0.6.6/FieldKit-0.6.6-win-x64.zip)**　·　[更新说明和校验值](https://github.com/poster6/FieldKit/releases/tag/v0.6.6)　·　[上一公开版](https://github.com/poster6/FieldKit/releases/tag/v0.6.5)
+
+请下载带 win-x64 的 ZIP。完整解压到新文件夹，双击 FieldKit.exe。保留原版和进度，升级无需覆盖游戏文件。GitHub 的 Source code 只供开发者使用。
 
 FieldKit 帮你找回旧方案、整理 .fbmod、检查资源冲突并生成一套独立的游戏资源。装好配套的离线组件后，还能从同一个窗口设置人机和启动单人离线。管理本地模组不需要登录、订阅 AI 或事先打开 Frosty。
 
@@ -35,10 +37,17 @@ FieldKit 帮你找回旧方案、整理 .fbmod、检查资源冲突并生成一�
 
 | 本版核对过的 MSK | 对应的 AI Patch |
 | --- | --- |
-| Alpha 0.5.1 | 0.8.1 开发版。选择作者原始 ZIP 或控制台目录。 |
+| Alpha 0.5.1 | 0.8.1 开发版。选择原始 ZIP 或完整控制台目录。 |
+| Alpha 0.5.1 | **指定的 0.8.2 开发版，临时兼容**。仅核对本机已有的那份原始 ZIP 或完整目录。FieldKit 不分发、不下载此开发包。 |
 | Alpha 0.4 | 0.7.9 公开版。可确认后从[作者发布页](https://github.com/moom1zzziii-glitch/bf1_bot-Optimize/releases/tag/v0.7.9)下载。 |
 
 到「AI Patch」页使用「指定查找目录」或「选择 AI 原包」。位置按 Windows 用户和游戏目录记住，重开时重新校验。扫描有范围限制，遇到多套文件或版本未识别，点「一键诊断」核对。需要导入 MSK 时按配套作者控制台的说明操作。不要混装、降级或手工替换 DLL。
+
+**已有 0.8.1 的玩家无需更换。** 两版共用 MSK 0.5.1。FieldKit 优先匹配单人环境里的 AI 组件。未安装时，若两份原包都在，默认选 0.8.1。要用指定的 0.8.2，可以手选该版原始 ZIP。手选只记住来源，不执行升级。整包或完整目录需要单独核验，同名、重打包或仅 DLL 相同均不能授权运行。遇到错配，请先备份进度，再向作者核对。
+
+**游戏在 exFAT 盘时**，0.8.2 会把单人数据放在本机 NTFS 用户目录。FieldKit 按游戏位置核对对应目录和标记，可在诊断中备份已识别的进度。请在配套控制台管理和启动。FieldKit 部署模组仍需 NTFS 游戏盘。此路径只做过模拟测试。
+
+**安全提醒**　维护机上有两份用于测试的第三方 MSK 0.5.1 组件副本被 Windows 安全中心隔离。该组件未随 FieldKit 分发，尚不能确定是否误报。请暂停运行相关组件，向来源方核实。不要关闭防护、添加排除项或恢复告警文件。管理本地模组不需要 MSK。
 
 ![启动前核对组件与使用的游戏资源，示例数据](docs/离线人机界面示例.png)
 
@@ -81,7 +90,7 @@ FieldKit 帮你找回旧方案、整理 .fbmod、检查资源冲突并生成一�
 
 示例图来自隔离演示库。实际部署验证在受保护的游戏资源副本中完成，使用真实管理器界面和构建器。游戏、作者控制台、外部账号与线上服务不在本轮实测范围。
 
-在 Windows x64 安装 .NET 8 SDK、.NET Framework 4.8 和 PowerShell 7，保留根目录的 WebView2 依赖。运行 `.\build.ps1 -Archive .\FrostyModManager.zip`，普通构建输出到根目录，添加 `-TestBuild` 只会输出测试程序到 `bin\qa`。更新和出包先读 [维护入口](AGENTS.md)、[本轮记录](docs/iterations/0.6.6-test6.md) 和 [开发复盘](docs/开发复盘.md)。
+在 Windows x64 安装 .NET 8 SDK、.NET Framework 4.8 和 PowerShell 7，保留根目录的 WebView2 依赖。运行 `.\build.ps1 -Archive .\FrostyModManager.zip`，普通构建输出到根目录，添加 `-TestBuild` 只会输出测试程序到 `bin\qa`。更新和出包先读 [维护入口](AGENTS.md)、[本轮记录](docs/iterations/0.6.6.md) 和 [开发复盘](docs/开发复盘.md)。
 
 ## 致谢与说明
 
