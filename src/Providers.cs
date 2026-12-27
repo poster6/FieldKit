@@ -138,7 +138,7 @@ partial class App{
     }
     if(action==1){
       o.Save();settings=o;connected=false;statusCLI="";Effects();ResetList();
-      testNote.Text="已保存到本机，未连接服务。"+(o.Auto?"首次打开「在线发现」会按设置查新。":o.Ready?"需要验证时请点上方检测按钮。":"");
+      testNote.Text="已保存到本机，未连接服务。"+(o.Auto?"首次打开「在线发现」会按设置查新。":o.Ready?"需要验证时请点「测试连接」。":"");
       Play(true);return;
     }
     if(o.Ready&&!o.Cli&&!Confirm("连接 "+o.Api().GetLeftPart(UriPartial.Authority)+" ？\n"+(o.Key==""?"":"使用框中填写的 API 密钥。")+

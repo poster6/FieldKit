@@ -13,6 +13,7 @@ sealed partial class SetupGuide {
  readonly Window win;
  readonly StackPanel body=new StackPanel();
  readonly TextBlock title=new TextBlock(),step=new TextBlock();
+ readonly Border[] progress=new Border[3];
  readonly Button next,back;
  readonly ScrollViewer scroll;
  LibraryHub.Source source;
@@ -23,6 +24,10 @@ sealed partial class SetupGuide {
  readonly bool front;
  Brush Ink(string code){
    if(front)switch(code){
+    case "E4F2ED":code="2A3946";break;
+    case "006C5D":code="FFAB62";break;
+    case "E0E7E1":code="41596B";break;
+    case "FFFEFC":code="172735";break;
     case "F4F7F5":code="101B26";break;
     case "193F38":code="172D3D";break;
     case "FFD18F":case "8B5224":case "994C19":case "9C511A":code="FFB375";break;
@@ -51,10 +56,16 @@ sealed partial class SetupGuide {
      foreach(object key in owner.Resources.Keys)win.Resources[key]=owner.Resources[key];
    }
    var panel=new DockPanel{Background=Ink("F4F7F5")};win.Content=panel;
-   var head=new StackPanel{Margin=new Thickness(26,17,20,18)};
+   var head=new StackPanel{Margin=new Thickness(26,15,26,16)};
    step.Foreground=Ink("FFD18F");step.FontSize=13;step.FontWeight=FontWeights.SemiBold;
    title.Foreground=Brushes.White;title.FontWeight=FontWeights.Bold;title.FontSize=23;title.Margin=new Thickness(0,7,0,0);
-   head.Children.Add(step);head.Children.Add(title);
+   var stages=new DockPanel();var line=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+   for(int i=0;i<3;i++){
+     progress[i]=new Border{Height=3,Width=49,Margin=new Thickness(5,0,0,0),CornerRadius=new CornerRadius(front?0:2)};
+     line.Children.Add(progress[i]);
+   }
+   DockPanel.SetDock(line,Dock.Right);stages.Children.Add(line);stages.Children.Add(step);
+   head.Children.Add(stages);head.Children.Add(title);
    var strip=new Border{Background=Ink("193F38"),Child=head};DockPanel.SetDock(strip,Dock.Top);panel.Children.Add(strip);
    var foot=new DockPanel{Margin=new Thickness(26,12,26,17),LastChildFill=false};DockPanel.SetDock(foot,Dock.Bottom);panel.Children.Add(foot);
    next=Btn("下一步",Forward,true);back=Btn("上一步",()=>{page--;Draw();});
@@ -126,20 +137,30 @@ sealed partial class SetupGuide {
    }
  }
  void Start(){
-   Text("选一种方式。点「完成配置」才会保存，不会启动游戏。",true);
+   Text("选一种方式。最后点「完成配置」才会保存，不会启动游戏。",false);
    var ids=hub.History().ToList();
    var options=new[]{"用过 Frosty，沿用原方案","从零开始，建立新方案","打开已保存的库","仅定位模组文件"};
-   var notes=new[]{"读取原有勾选和顺序，另存一份方案。适合以前用过 Frosty 的玩家。","选择游戏里的 bf1.exe，即可创建空库。玩离线人机还要准备 MSK 和 AI Patch。","切回之前的 FIELDKIT 库或已接入的方案副本。","找不到原配置时使用。只列出文件，初始不勾选任何模组。"};
+   var notes=new[]{"复制勾选和顺序，保留原配置。两个管理器仍会共用模组文件。","选游戏里的 bf1.exe，之后再导入模组。开局还要准备 MSK 和 AI Patch。","切回之前保存的 FieldKit 模组库，或已经导入的方案副本。","只有 .fbmod 文件、找不到旧方案时选这项。初始全部不勾选。"};
    for(int i=0;i<options.Length;i++){
      if(i==2&&ids.Count==0)continue;
      int n=i;
-     var r=new RadioButton{Content=options[i],GroupName="path",FontWeight=FontWeights.SemiBold,FontSize=16,IsChecked=n==mode,
-       VerticalContentAlignment=VerticalAlignment.Center,Foreground=Ink("174C40"),Margin=new Thickness(0,14,0,0)};
-     r.Checked+=(s,e)=>mode=n;
-     body.Children.Add(r);Text(notes[i]).Margin=new Thickness(21,3,0,0);
+     var card=new Border{Margin=new Thickness(0,8,0,0),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(front?1:10)};
+     var col=new StackPanel{Margin=new Thickness(8,0,0,0)};
+     col.Children.Add(new TextBlock{Text=options[i],FontWeight=FontWeights.SemiBold,FontSize=16,Foreground=Ink("174C40")});
+     col.Children.Add(new TextBlock{Text=notes[i],TextWrapping=TextWrapping.Wrap,FontSize=13,Foreground=Ink("415E56"),Margin=new Thickness(0,3,0,0)});
+     var r=new RadioButton{Content=col,GroupName="path",IsChecked=n==mode,Background=Brushes.Transparent,
+       VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(6,10,9,10),Margin=new Thickness(13,0,0,0),
+       HorizontalContentAlignment=HorizontalAlignment.Stretch,Cursor=System.Windows.Input.Cursors.Hand};
+     System.Windows.Automation.AutomationProperties.SetName(r,options[i]+"。"+notes[i]);
+     void Paint(){
+       card.Background=Ink(r.IsChecked==true?"E4F2ED":"FFFEFC");
+       card.BorderBrush=Ink(r.IsChecked==true||r.IsMouseOver||r.IsKeyboardFocused?"006C5D":"E0E7E1");
+     }
+     r.Checked+=(s,e)=>{mode=n;Paint();};r.Unchecked+=(s,e)=>Paint();
+     r.MouseEnter+=(s,e)=>Paint();r.MouseLeave+=(s,e)=>Paint();r.GotKeyboardFocus+=(s,e)=>Paint();r.LostKeyboardFocus+=(s,e)=>Paint();
+     card.Child=r;body.Children.Add(card);Paint();
    }
-   Text("游戏、寒霜和 FIELDKIT 可分开存放。只使用本机普通文件夹。",false,"8B5224");
-   Text("详细步骤见程序旁的《01 第一次启动请先看.txt》。");
+   Text("游戏、Frosty 和 FieldKit 可以放在不同盘。请选本机普通文件夹。",false,"8B5224");
  }
  void SelectPaths(){
    if(mode==2){
@@ -211,7 +232,7 @@ sealed partial class SetupGuide {
    Text("模组库  ·  "+names.Count+" 个文件",true);Text(targetFolder??Path.Combine(targetGame,"MOD","FieldKit","Mods"));
    Text("打开「"+targetPack+"」  ·  启用 "+want.Count+" 项",true);
    if(mode==0&&source.Game==null)Text("导入的是清单或无原路径的配置。请核对游戏与加载顺序。",false,"9C511A");
-   if(mode==0)Text("保存 "+source.Packs.Count+" 个方案的勾选与顺序副本，原寒霜配置不变。现有文件原地复用，导入新模组会向此库添加文件。");
+   if(mode==0)Text("保存 "+source.Packs.Count+" 个方案的勾选与顺序副本，原寒霜配置不变。两边共用模组文件，导入或删除文件会影响原库。只想停用时请取消勾选。");
    if(mode==0&&source.Game!=null&&!Store.Same(targetGame,source.Game))Text("游戏位置与原配置不同，完成前请再次确认。",false,"994C19");
    if(mode==1)Text("只使用原游戏资源时不用预装 Frosty。进入「启动游戏」后按检查结果操作，缺少 MSK 时先通过作者控制台导入。");
    if(mode==3)Text("只关联此目录，启用项需手动勾选。新导入的文件也会放在这里。");
@@ -232,7 +253,8 @@ sealed partial class SetupGuide {
  }
  void Draw(){
    body.Children.Clear();step.Text="FIELDKIT    /    配置向导        0"+(page+1)+"   /   03";
-   title.Text=new[]{"你之前用过寒霜管理器吗？","确认游戏和模组的位置","检查配置，准备完成"}[page];
+   title.Text=new[]{"你想怎样设置模组库？","确认游戏和模组的位置","检查配置，准备完成"}[page];
+   for(int i=0;i<3;i++)progress[i].Background=Ink(i<=page?"FFD18F":"415E56");
    back.Visibility=page==0?Visibility.Collapsed:Visibility.Visible;
    next.Content=page==2?"完成配置":"下一步";
    if(page==0)Start();else if(page==1)SelectPaths();else Summary();

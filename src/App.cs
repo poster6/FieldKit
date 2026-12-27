@@ -38,6 +38,9 @@ partial class App {
  void Error(Exception ex,FailureAt origin=FailureAt.None){Maintenance.Log(lib,"operation",ex);
    var code=Incidents.Classify(ex);
    RememberFailure(ex,origin,code);
+#if FIELDKIT_TEST
+   if(preview){testUiError=ex;Console.Error.WriteLine(ex);return;}
+#endif
    string text=ex.Message;
    if(ex is BuildFailure failure){
      if(failure.FileName!=null)text+="\n"+failure.FileName;
@@ -97,7 +100,11 @@ partial class App {
   foreach(string name in new[]{"Undo","Rescan"})Click(name,()=>{if(Discard())Choose(lib.Current);});
   Click("Folder",()=>Explore(lib.Dir));
   Click("Guide",Guide);
-  Click("Diagnostics",()=>{if(RequireLibrary())Diagnostics();});
+  Click("Diagnostics",()=>{
+    if(opening||busy||deploying)return;
+    if(lib!=null){Diagnostics();return;}
+    if(Confirm("还没有可读取的游戏和模组目录，暂时无法检查文件。\n\n现在打开「配置向导」选择 bf1.exe 和模组库吗？配置后再点「一键诊断」。"))Guide();
+  });
 
   var menu=new ContextMenu{FontFamily=w.FontFamily,FontSize=14};
   Action<string,Action> option=(label,command)=>{
@@ -256,8 +263,8 @@ partial class App {
    El<TextBlock>("Empty").Visibility=results.Count==0?Visibility.Visible:Visibility.Collapsed;
    Text("ListInfo").Text="显示 "+results.Count+" 项    /    已启用 "+on+" 项";
    string built=lib.Built();
-   Text("Build").Text=built;Text("Build").Foreground=B((built=="清单一致"||built.StartsWith("已部署"))?"206449":"904310");
-   El<Border>("BuildTag").Background=B((built=="清单一致"||built.StartsWith("已部署"))?"D9EADF":"FDE8CF");
+   Text("Build").Text=built;Text("Build").Foreground=B(built.StartsWith("已部署")?"206449":"904310");
+   El<Border>("BuildTag").Background=B(built.StartsWith("已部署")?"D9EADF":"FDE8CF");
    El<Border>("BuildTag").ToolTip="部署状态按生成时记录和已扫描的模组核对，不表示游戏已加载。";
    Text("Overview").Text=(lib.Conflicts>0?lib.Conflicts+" 对冲突":"未发现资源冲突")+"    ·    "+on+" 个启用包";
    Text("Overview").Foreground=B(lib.Conflicts>0?"AB471C":"18654D");
@@ -408,6 +415,8 @@ partial class App {
    if(args.Length==5&&args[0]=="--bot-tests")return BotTests.Run(args[1],args[2],args[3],args[4]);
    if(args.Length==1&&args[0]=="--test-fetch"){BuildTools.Fetch();return 0;}
    if(args.Length==2&&args[0]=="--formats")return DeployTests.Formats(args[1]);
+   if(args.Length==2&&args[0]=="--project-tests")return DeployTests.Resources(args[1],true);
+   if(args.Length==2&&args[0]=="--resource-tests")return DeployTests.Resources(args[1]);
    if(args.Length==2&&args[0]=="--deployment")return DeployTests.Run(args[1]);
    if(args.Length==2&&args[0]=="--test")return Tests.Run(args[1]);
 #endif

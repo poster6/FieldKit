@@ -122,8 +122,13 @@ partial class App {
    string[] instructions;
    string title=homeTitles[choice],status=homeStates[choice],action,effect;
    if(!ready){
-     instructions=new[]{"点「配置向导」，选从零开始或沿用 Frosty 方案。","选游戏里的 bf1.exe，按提示核对模组目录。","保存后回到首页，再按下方提示继续。"};
+     instructions=new[]{"选从零开始，或沿用 Frosty 原方案。","选择游戏里的 bf1.exe，核对模组目录。",
+       new[]{"配置好后选模组，核对顺序再部署。","回到首页检查启动条件，选择是否带模组。","配置好后核对原包，再打开作者控制台。"}[choice]};
      title=opening?"正在读取":"先配置游戏";action="打开配置向导";effect="配置时不会部署或开游戏";
+     if(!opening)status=new[]{"部署要用 Frosty 组件，可按提示获取。","开局还需要配套的 MSK 和 AI Patch。","设置人机参数无需订阅或 AI 密钥。"}[choice];
+   }else if(choice==0&&lib.OriginalFrosty){
+     instructions=new[]{"核对原方案的勾选、顺序和文件数量。","先点「保存到副本」，保留原配置。","确认要用的模组，再点「一键部署」。"};
+     action="核对原方案";effect="副本仍共用原来的模组文件";
    }else if(choice==0){
      instructions=new[]{"把 .fbmod 拖进列表，勾选想用的模组。","调整顺序，看看有没有冲突或缺文件。","点「一键部署」，核对清单后确认。"};
      action="去选择模组";effect="部署只生成资源，不开游戏";

@@ -234,6 +234,7 @@ partial class App {
      Mod.ValidateSelection(lib.Active);
     }
     bool build=!panel&&mods&&!DeployPack.Matches(lib);
+    if(build)DeployPack.CheckArchiveState(lib);
     var text=plan.Kit.Display+"   ·   MSK "+plan.Kit.Msk+"\n"+lib.Game+"\n\n"+
       (plan.Source==null?"从作者 GitHub 获取补丁并校验。\n":"控制台来源  "+plan.Source+"\n")+
       (plan.Isolate?"将核验文件复制到独立缓存，不带入额外文件。\n":"")+
@@ -266,7 +267,7 @@ partial class App {
     submitted=!panel;Maintenance.Log(lib,panel?"offline.console":"offline.request");Render(true);
    }catch(Exception ex){
      w.IsEnabled=true;Error(ex,phase);
-     result=(phase==FailureAt.StartAfterDeploy?"资源已部署，启动未确认。":panel?"未能确认控制台已打开。":"启动流程未完成。")+"请查看一键诊断。";
+     result=(ex is ArchiveFailure?"资源已切换，旧版归档失败。未启动游戏。":phase==FailureAt.StartAfterDeploy?"资源已部署，启动未确认。":panel?"未能确认控制台已打开。":"启动流程未完成。")+"请查看一键诊断。";
    }
    finally{w.IsEnabled=true;deploying=false;if(result!=null)ShowBots(result);}
    if(submitted&&result!=null&&result.StartsWith("控制台已接收"))await WatchWindow(scanNumber);

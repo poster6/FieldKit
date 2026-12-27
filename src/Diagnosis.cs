@@ -2,7 +2,7 @@
 using System;
 using System.Linq;
 namespace FieldKit {
-internal enum FailureAt { None, Build, Deployment, SaveAfterDeploy, Controller, Launch, StartAfterDeploy }
+internal enum FailureAt { None, Build, Deployment, SaveAfterDeploy, Controller, Launch, StartAfterDeploy, Archive }
 internal enum AdviceLink { None, Local, Patch, Startup, Guide, Frosty, Recheck, Copy, Resources, Details, Clear }
 /// <summary>Shared between the dialog and copied report. Never insert paths, exception messages or author text.</summary>
 internal sealed class Diagnosis {
@@ -24,6 +24,12 @@ internal sealed class Diagnosis {
    var problem=c.Mods.FirstOrDefault(x=>x.Error!=null)??c.Mods.FirstOrDefault(x=>x.Handlers.Count>0)??c.Mods.FirstOrDefault(x=>x.Warning);
    if(c.Last=="CRC"||c.Deep?.Code=="CRC"||c.Rows.Any(x=>x.Code=="CRC")||c.Manual?.Error=="CRC")
      return new Diagnosis("先暂停部署和大文件检查","Windows 报告了 CRC 读取错误。现在还不能判断是哪一个文件或设备出了问题。",Probe.Advice("CRC"),AdviceLink.Copy);
+   if(c.Failure==FailureAt.Archive)
+     return new Diagnosis("资源已切换，旧资源没有归档成功","当前资源可能已生效，暂时不能依赖「切换到上一次部署」。这不代表模组有问题。",
+       "保留 ModData 下的 .fk-old- 文件夹。先别再次部署、回退或手动删文件，请复制摘要反馈。",AdviceLink.Copy);
+   if(c.Layout?.PendingArchive==true)
+     return new Diagnosis("有一份旧资源需要核对","发现 .fk-old- 开头的目录，之前的资源切换可能中断。只凭名称无法确认哪一份可以恢复。",
+       "保留 ModData 下的文件夹，暂时不要继续部署或回退。请复制摘要反馈。",AdviceLink.Copy);
    if(c.Deep!=null&&c.Deep.Code!="OK"){
      if(Blocking(c.Deep.Code))return Access(c.Deep.Code,"读取游戏资源时中止");
      return new Diagnosis("游戏资源没有读完","可读性检查提前停止，请在下方查看停止位置。","先核对游戏目录和磁盘状态，确认存储正常后再用游戏平台验证文件。",AdviceLink.Resources);
@@ -66,7 +72,7 @@ internal sealed class Diagnosis {
    if(c.Unreadable>0)return new Diagnosis("模组列表里仍有无法读取的勾选项","清单与磁盘上的文件可能已有变化。快速检查不等于重载模组库。",
      "先保留未保存的勾选和顺序，再到本地模组刷新文件列表。",AdviceLink.Local);
    if(build!=null){
-     if(c.OrderChanged||c.SamePackage==false)
+     if(build.Phase=="MODS"&&(c.OrderChanged||c.SamePackage==false))
        return new Diagnosis("上次失败后，方案或文件已有变化",
          c.SamePackage==false?"同名文件的内容与上次构建时不同。旧报错不能套到新文件上。":"勾选或顺序已经改变。下方的失败编号对应旧方案。",
          "先确认当前列表和顺序，再按需要部署。旧报错仅供参考，未验证新方案。",AdviceLink.Local);

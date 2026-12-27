@@ -255,14 +255,14 @@ partial class Store {
    if(Independent||Same(Current,"FieldKit")&&File.Exists(Path.Combine(DeployPack.Target(this),".fieldkit-v1.txt")))return Directory.Exists(DeployPack.Target(this))?"需重新部署":"尚未部署";
    string p=Path.Combine(Game,"ModData",Current,"patch","mods.json");
    try{
-     if(!File.Exists(p))return "尚未构建";
+     if(!File.Exists(p))return "尚未部署";
      var built=Js().Deserialize<List<Dict>>(File.ReadAllText(p));
      var active=Active.ToArray();
-     if(built.Count!=active.Length)return "需重新构建";
+     if(built.Count!=active.Length)return "需重新部署";
      for(int i=0;i<active.Length;i++)
-       if(!Same(built[i]["file_name"] as string,active[i].File)||active[i].Version!=Convert.ToString(built[i]["version"])||active[i].Issue!="")return "需重新构建";
-     return "清单一致";
-   }catch{return "清单未核实";}
+       if(!Same(built[i]["file_name"] as string,active[i].File)||active[i].Version!=Convert.ToString(built[i]["version"])||active[i].Issue!="")return "需重新部署";
+     return "仅 Frosty 清单一致";
+   }catch{return "Frosty 清单未核实";}
  }
  public void Guard(){
    if(!Fixture)foreach(string n in new[]{"bf1","bf1_no_drm","BF1OFFLINE","FrostyModManager"})
@@ -336,7 +336,7 @@ partial class Store {
    }finally{if(File.Exists(temp))File.Delete(temp);}
    return file;
  }
- public void Import(string src,Action<string,string> plan=null){
+ public void Import(string src,Action<string,string> plan=null,string confirmedDigest=null){
    NeedCopy();Guard();
    string n=Path.GetFileName(src),target=Path.Combine(Dir,n);
    if(!ValidFile(n)||!Same(Path.GetExtension(n),".fbmod"))throw new IOException("只接受 .fbmod 文件。");
@@ -344,6 +344,7 @@ partial class Store {
    var mod=Mod.Read(src);
    if(mod.Issue!="")throw new IOException(mod.File+"\n"+mod.Issue);
    string hash=mod.Digest;
+   if(confirmedDigest!=null&&hash!=confirmedDigest)throw new IOException("确认后文件已变化，未导入 "+n);
    foreach(var m in Mods.Where(x=>x.Size==mod.Size))if(Sha(Path.Combine(Dir,m.File))==hash)throw new IOException("相同内容已存在于 "+m.File);
    string tmp=Path.Combine(Dir,".fieldkit-"+Guid.NewGuid().ToString("N")+".tmp");
    try{File.Copy(src,tmp,false);if(Sha(tmp)!=hash)throw new IOException("复制校验失败。");Guard();plan?.Invoke(n,hash);File.Move(tmp,target);}

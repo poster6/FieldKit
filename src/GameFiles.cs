@@ -10,10 +10,10 @@ namespace FieldKit {
 sealed class GameFiles {
  internal readonly List<string> Lines=new List<string>();
  internal int Copies,Tools,Backups,Unknown,Resources;
- internal bool Different,Limited,Crc;
+ internal bool Different,Limited,Crc,PendingArchive;
  internal string Summary=>"运行目录 "+Copies+"    控制台目录 "+Tools+"    备份 "+Backups+"    其他候选 "+Unknown+"    资源方案目录 "+Resources+(Limited?"    部分未检查":"");
  internal string Advice=>Different?"运行目录中存在不匹配或无法核实的组件。先分清单人、客户端和独立服，再核查对应版本。":
-    Tools>1?"有多份控制台。请在「离线人机」核对当前来源，选与 MSK 配套的原包。多份目录不一定冲突。":
+    Tools>1?"有多份控制台。请在「AI Patch」核对当前来源，选与 MSK 配套的原包。多份目录不一定冲突。":
     "不同模式目录可以共存。备份和旧目录不要按名称直接删除。";
  internal static GameFiles Inspect(string game,BotKit kit){
    var r=new GameFiles();
@@ -30,6 +30,9 @@ sealed class GameFiles {
        if(state!="OK"){r.Limited=true;r.Lines.Add(n+"    ·    "+Probe.Reason(state));continue;}
        if(n.StartsWith("ModData",StringComparison.OrdinalIgnoreCase)){
          type="资源方案目录";r.Resources++;
+         if(Store.Same(n,"ModData")&&DeployPack.PendingArchive(folder)){
+           r.PendingArchive=true;type+="  /  发现待核实的旧资源目录，请保留";
+         }
        }else if(Regex.IsMatch(n,@"(?i)backup|before[_-]|\.bak\b|备份")){
          type="备份，建议保留";r.Backups++;
        }else if(Regex.IsMatch(n,@"(?i)^BF1BOT[-_ ]AI[-_ ]Patch")||

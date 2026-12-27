@@ -64,6 +64,9 @@ static partial class BuildTools {
    Store.Regular(Root);Directory.CreateDirectory(Root);
    status("正在查找原包和已安装的 Frosty 组件…");
    var source=FindFrosty(request[0],request[1],localization);
+#if FIELDKIT_TEST
+   if(source.Path==null)throw new IOException("离线测试只使用本机校验过的 Frosty 原包。缺失时不联网。");
+#endif
    if(source.Path==null){status("正在从 GitHub 获取 Frosty 1.0.6.3，约 80 MB…");Fetch();}
    status("正在核对 SHA-256 和准备 BF1 组件…");
    string folder=Path.Combine(Root,Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);

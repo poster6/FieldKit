@@ -28,7 +28,7 @@ sealed class Checkup {
    EnabledCount=files.Length;Inspected=true;
    if(failure!=null){
      Previous=failure;
-     OrderChanged=!failure.SameOrder(files);
+     OrderChanged=failure.Phase=="MODS"&&!failure.SameOrder(files);
      BuildTrace=failure.Trace+(OrderChanged?"（启用项或顺序已变，编号对应上次部署）":"");
      BuildFile=failure.FileName;
      BuildHint=failure.Message;

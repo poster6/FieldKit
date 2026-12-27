@@ -73,7 +73,7 @@ class LocalRun:
         key = args[0].lstrip("-")
         job = subprocess.run([str(self.exe), *map(str,args)], cwd=self.exe.parent, env=self.env,
                              capture_output=True, timeout=timeout)
-        log = (job.stderr+job.stdout).decode("utf-8-sig", "replace")
+        log = (job.stderr+job.stdout).decode("utf-8-sig", "replace").replace("\r\n","\n")
         (self.root/(key+".log")).write_text(log, encoding="utf8")
         need(job.returncode==0, key+" failed\n"+log[-1600:])
         count = sum(line.startswith("PASS") for line in log.splitlines())
@@ -113,5 +113,6 @@ class LocalRun:
             thread.join(2)
         report = (self.root/"local/result.txt").read_text(encoding="utf-8-sig")
         need("PASS: empty library" in report and "PASS: download URL" in report, "Local suite did not complete")
+        self.passed["local-groups"]=sum(line.startswith("PASS:") for line in report.splitlines())
         print("PASS local workflows and loopback service")
         return self.passed

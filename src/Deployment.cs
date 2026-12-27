@@ -6,7 +6,12 @@ using System.Collections.Generic;
 using System.Web.Script.Serialization;
 using Dict=System.Collections.Generic.Dictionary<string,object>;
 namespace FieldKit {
-static class DeployPack {
+// The swap already happened. Retrying automatically could overwrite the only usable rollback.
+sealed class ArchiveFailure : IOException {
+ internal ArchiveFailure(string retained,Exception cause):base(
+   "当前资源已切换，但旧资源未能归档。请先停止部署和回退，保留以下文件夹，并复制诊断摘要。\n"+retained,cause){}
+}
+static partial class DeployPack {
  const string Marker=".fieldkit-v1.txt";
  public static string Target(Store db)=>Path.Combine(db.Game,"ModData","FieldKit");
  static string Previous(Store db)=>Path.Combine(db.Game,"ModData",".fieldkit-previous");
@@ -23,11 +28,21 @@ static class DeployPack {
    }
    if(Directory.Exists(Path.Combine(db.Game,"Update"))&&!Directory.Exists(Path.Combine(dir,"Update")))throw new IOException("缺少 Update 资源。");
  }
- static void Validate(string dir,Store db){
+ static List<Dict> ReadManifest(string dir,Store db){
    CheckAssets(dir,db);
    string json=Path.Combine(dir,"Patch","mods.json");Store.Regular(json);
    if(new FileInfo(json).Length>8000000)throw new InvalidDataException("资源清单异常。");
-   var built=new JavaScriptSerializer(){MaxJsonLength=8000000}.Deserialize<List<Dict>>(File.ReadAllText(json));
+   try{
+     var result=new JavaScriptSerializer(){MaxJsonLength=8000000}.Deserialize<List<Dict>>(File.ReadAllText(json));
+     if(result==null||result.Count==0||result.Any(r=>r==null||!r.ContainsKey("file_name")||!(r["file_name"] is string)||!r.ContainsKey("version")))
+       throw new IOException("资源清单不完整。");
+     return result;
+   }catch(Exception ex)when(ex is ArgumentException||ex is InvalidOperationException||ex is FormatException){
+     throw new IOException("资源清单无法解析，已保留现有资源。",ex);
+   }
+ }
+ static void Validate(string dir,Store db){
+   var built=ReadManifest(dir,db);
    var wanted=db.Active.ToArray();
    if(wanted.Length==0||wanted.Length!=built.Count)throw new IOException("模组数量不符。");
    for(int i=0;i<built.Count;i++)
@@ -54,9 +69,35 @@ static class DeployPack {
    Store.Regular(dir);
    if(File.Exists(dir)||Directory.Exists(dir)&&!Owned(dir))throw new IOException("已有非本工具创建的同名内容，未覆盖。\n"+dir);
  }
+ internal static bool PendingArchive(string md){
+   Store.Regular(md);
+   return Directory.Exists(md)&&Directory.EnumerateDirectories(md,".fk-old-*",SearchOption.TopDirectoryOnly)
+     .Any(x=>System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(x),@"^\.fk-old-[0-9a-f]{32}$",System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+ }
+ internal static void CheckArchiveState(Store db){
+   if(PendingArchive(Path.Combine(db.Game,"ModData")))
+     throw new IOException("上一次资源切换可能中断。本次不会再部署或回退。请保留 ModData 下 .fk-old- 开头的文件夹，点「一键诊断」复制摘要。");
+ }
+ static void CheckUndoPair(Store db){
+   var pair=new[]{Target(db),Previous(db)};
+   for(int i=0;i<pair.Length;i++){
+     string dir=pair[i],which=i==0?"当前":"上一版";
+     if(!Owned(dir))throw new IOException("找不到能确认由 FieldKit 管理的"+which+"部署。没有切换资源。");
+     var built=ReadManifest(dir,db);
+     var recorded=File.ReadAllLines(Path.Combine(dir,Marker));
+     if(recorded.Length!=built.Count+1)throw new IOException(which+"的模组清单数量不符。没有切换资源。");
+     for(int j=0;j<built.Count;j++){
+       string line=recorded[j+1];
+       if(line.Length<=65||line[64]!=' '||!line.Take(64).All(Uri.IsHexDigit)||
+          !Store.Same(line.Substring(65),built[j]["file_name"] as string))
+         throw new IOException(which+"的部署记录和清单不一致。没有切换资源。");
+     }
+   }
+ }
  static void Swap(Store db,string stage,bool undo){
    string target=Target(db),old=Previous(db);
-   db.Guard();CheckOwned(target);CheckOwned(old);
+   db.Guard();CheckArchiveState(db);CheckOwned(target);CheckOwned(old);
+   if(undo)CheckUndoPair(db);
    string scratch=Path.Combine(db.Game,"ModData",".fk-old-"+Guid.NewGuid().ToString("N"));
    bool moved=Directory.Exists(target);
    if(moved)Directory.Move(target,scratch);
@@ -66,18 +107,17 @@ static class DeployPack {
     try{
      if(!undo&&Directory.Exists(old))Clean(old);
      Directory.Move(scratch,old);
-    }catch{throw new IOException("新资源已部署。旧版归档未完成，请保留 "+scratch);}
+    }catch(Exception ex){throw new ArchiveFailure(scratch,ex);}
    }
  }
  public static void Undo(Store db){
    using(db.Writer()){
-    var old=Previous(db);if(!Owned(old))throw new IOException("没有可恢复的上一版部署。");
-    CheckAssets(old,db);Swap(db,old,true);
+    Swap(db,Previous(db),true);
    }
  }
  public static void Run(Store db,Action<string> status){
    using(db.Writer()){
-    db.Guard();FirstRun.Check(db.Game);
+    db.Guard();CheckArchiveState(db);FirstRun.Check(db.Game);
     if(!db.Active.Any())throw new IOException("请先启用模组。");
     Mod.ValidateSelection(db.Active);
     if(new DriveInfo(Path.GetPathRoot(db.Game)).DriveFormat!="NTFS")throw new IOException("游戏需要位于本机 NTFS 磁盘。");

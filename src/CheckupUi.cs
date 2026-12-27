@@ -16,7 +16,9 @@ partial class App {
  void ClearHistory(){lastIncident=null;lastBuild=null;failedAt=FailureAt.None;}
  void RememberFailure(Exception ex,FailureAt origin,string code){
    // A successful build stays successful even if a subsequent operation fails.
-   if(ex is BuildFailure failure){
+   if(ex is ArchiveFailure){
+     lastBuild=null;failedAt=FailureAt.Archive;lastIncident=code;
+   }else if(ex is BuildFailure failure){
      lastBuild=failure;failedAt=FailureAt.Build;lastIncident=code;
    }else if(origin!=FailureAt.None||code!="IO"){
      failedAt=origin;lastIncident=code;
@@ -250,6 +252,7 @@ partial class App {
      }
      if(lastIncident!=null||lastBuild!=null)ButtonOn(ops,"清除上次操作提示",ClearPrevious);
      if(scan.Last=="CRC"||scan.Rows.Any(x=>x.Code=="CRC")){
+       if(scan.Deep!=null)Add(todo,Para(scan.Deep.Detail,13,"904310"),0,0,6);
        ButtonOn(ops,"Steam 验证说明",()=>Site("https://help.steampowered.com/zh-cn/faqs/view/0C48-FCBD-DA71-93EB"));
        ButtonOn(ops,"EA 修复说明",()=>Site("https://help.ea.com/zh/articles/orders-and-rewards/ea-app-game-download-installation-loading-not-working/"));
      }

@@ -1,7 +1,7 @@
 #if FIELDKIT_TEST
 // FieldKit · 第一作者 GPT-6.3 Astra · 联合作者 开个玩啸（B 站）
 // This assembly is never distributed. All UI actions run in a throw-away library.
-// Confirmation prompts record their text and return "No", including the launch paths.
+// All confirmations return "No" except one restricted deployment in --resource-tests.
 using System;
 using System.Linq;
 using System.IO;
@@ -16,12 +16,51 @@ namespace FieldKit {
 sealed partial class SetupGuide {
  internal void Picture(string path){
    win.ShowInTaskbar=false;win.ShowActivated=false;win.WindowStartupLocation=WindowStartupLocation.Manual;
-   win.Left=-5200;win.Top=-4100;win.Show();Capture(path);win.Close();
+   win.Left=-5200;win.Top=-4100;win.Show();Capture(path);
+   var choices=body.Children.OfType<Border>().Select(b=>b.Child).OfType<RadioButton>().ToArray();
+   Assert(choices.Length==4&&choices.Count(x=>x.IsChecked==true)==1,"four setup routes and a single selected card");
+   foreach(var button in choices){
+     button.IsChecked=true;
+     Assert(mode==Array.IndexOf(choices,button)&&choices.Count(x=>x.IsChecked==true)==1,"setup switch "+mode+" without committing");
+   }
+   win.Close();
  }
 }
 partial class App {
  BotPlan testPlan;
  string testConfirmation;
+ string testDeploymentRoot;
+ Exception testUiError;
+ internal static void DeployFromHome(Store db,string root,string[] expected){
+   Store.Regular(root);
+   var parent=Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')).FullName;
+   if(!preview||!Store.Same(Path.GetDirectoryName(root),parent)||!Path.GetFileName(root).StartsWith("FieldKit-QA-Issue1-")||
+      !db.Fixture||!Store.Same(db.Game,root)||File.ReadAllText(Path.Combine(root,"bf1.exe"))!="QA only - Not an executable")
+      throw new InvalidOperationException("Dedicated gamecheck.py staging tree required.");
+   var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+   var ui=new App(db);ui.OpenHidden();
+   Expect(ui.page==HomePage&&ui.lib.Active.Select(x=>x.File).SequenceEqual(expected),"home loaded project plan");
+   Tap(ui.homeActions[0]);ui.Idle();Tap(ui.homeContinue);ui.Idle();
+   Expect(ui.page==0&&ui.Rows.Items.Count>=expected.Length,"home routes to local project library");
+   ui.testDeploymentRoot=root;
+   var frame=new DispatcherFrame();
+   var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
+   timer.Tick+=(s,e)=>{if(!ui.deploying)frame.Continue=false;};
+   // A direct RaiseEvent before the dispatcher loop has no UI synchronization
+   // context. Deliver the click on the same queue WPF uses for real input.
+   ui.w.Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(()=>{
+     Expect(SynchronizationContext.Current is DispatcherSynchronizationContext,"real dispatcher context for asynchronous deployment");
+     Tap(ui.Btn("Deploy"));timer.Start();
+   }));
+   try{Dispatcher.PushFrame(frame);}finally{timer.Stop();}
+   ui.Idle();
+   if(ui.testUiError!=null)throw new IOException("Deployment from UI failed",ui.testUiError);
+   Expect(ui.testDeploymentRoot==null&&ui.testConfirmation.Contains(expected.Length+" 个包")&&
+     ui.Text("Status").Text.StartsWith("已部署")&&ui.w.IsEnabled&&DeployPack.Matches(ui.lib),"WPF one-click project deployment verified in order");
+   ui.NavigateTo(HomePage);ui.Idle();
+   Expect(ui.homeStates[0].Contains("已部署")&&!File.Exists(SessionProfile.State),"home reflects deployment without using controller profile");
+   ui.w.Close();
+ }
  static void Expect(bool ok,string description){
    if(!ok)throw new InvalidOperationException(description);
    Console.Error.WriteLine("PASS "+description);
@@ -40,6 +79,18 @@ partial class App {
  void OpenHidden(){
    w.WindowStartupLocation=WindowStartupLocation.Manual;w.ShowActivated=false;w.ShowInTaskbar=false;
    w.Left=-4700;w.Top=-2600;w.Width=1220;w.Height=850;w.Show();Idle();
+ }
+ void ReadOnDispatcher(bool afterGuide){
+   var frame=new DispatcherFrame();
+   var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(30)};
+   timer.Tick+=(s,e)=>{if(!opening)frame.Continue=false;};
+   w.Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(()=>{
+     OpenLibrary(afterGuide);timer.Start();
+   }));
+   try{Dispatcher.PushFrame(frame);}finally{timer.Stop();}
+   Idle();
+   Expect(page==HomePage&&!busy&&!deploying&&!opening&&Btn("Diagnostics").IsEnabled&&
+     !checkedOnline&&!checkedRecover&&testUiError==null,"read-only startup returns to home before optional actions");
  }
  void Picture(string folder,string name){
    Idle();
@@ -106,10 +157,24 @@ partial class App {
    Tap(looks[dark?0:1]);Idle();Tap(nav[0]);Idle();
    Expect(front!=dark&&lib.Dirty&&lib.Spec()==changed&&lib==db&&Store.Sha(db.Config)==hash,name+" theme switch keeps pending choices");
    selection.On=true;Render();SetPalette(dark);ThemeIndicator();
-   if(!compact){
-     new SetupGuide(w,db.Game,LibraryHub.Live,dark).Picture(Path.Combine(root,name+"-guide.png"));
-     Tap(nav[1]);Idle();Picture(root,name+"-discover");
-     Tap(nav[2]);Idle();Picture(root,name+"-ai");
+   if(!compact)new SetupGuide(w,db.Game,LibraryHub.Live,dark).Picture(Path.Combine(root,name+"-guide.png"));
+   Tap(nav[1]);Idle();Picture(root,name+"-discover");
+   Expect(FitRow(new FrameworkElement[]{keyword,webButton,find})&&Fits(accept)&&Fits(getOnly),name+" discovery actions reachable");
+   Busy(true);Idle();
+   Expect(FitRow(new FrameworkElement[]{keyword,webButton,find,cancel})&&cancel.IsEnabled&&!Btn("Guide").IsEnabled&&!nav[0].IsEnabled,name+" in-progress search cannot switch libraries and can stop");
+   Tap(cancel);Expect(stop.IsCancellationRequested,name+" stop received");Busy(false);
+   Tap(nav[2]);Idle();Picture(root,name+"-ai");
+   Expect(FitRow(providers)&&!busy&&Btn("Guide").IsEnabled,name+" connection modes remain accessible after search");
+   if(compact){
+     Mode("api",true);Idle();
+     saveOnly.BringIntoView();Idle();
+     Expect(FitRow(new[]{tryAi,saveOnly,applyAi}.OrderBy(x=>x.TranslatePoint(new Point(),w).X)),name+" API actions reachable by scrolling");
+     Mode("basic",true);Idle();
+     var minWidth=w.MinWidth;var minHeight=w.MinHeight;
+     w.MinWidth=700;w.MinHeight=400;w.Width=760;w.Height=470;
+     NavigateTo(HomePage);PickHome(1,false);Idle();
+     Expect(FitRow(homeActions)&&Fits(homeContinue)&&Fits(Btn("Guide")),name+" reduced logical work area");
+     Picture(root,name+"-scaled");w.MinWidth=minWidth;w.MinHeight=minHeight;
    }
  }
  static BotPlan EmptyPlan(Store db)=>new BotPlan{Game=db.Game,Kit=BotKit.Alpha51,SourceHint="",Saved=new BotLocation(),SoloState="MISSING"};
@@ -134,17 +199,28 @@ partial class App {
    UserData.TestProfile=Path.Combine(root,"profile");
    var empty=FirstRun.Inspect();
    Expect(empty.Db==null&&!Directory.Exists(UserData.Local),"cold startup does not create a library");
-   var ui=new App(null);ui.OpenHidden();
+   var ui=new App(null);ui.OpenHidden();ui.ReadOnDispatcher(false);
    Expect(ui.page==HomePage&&ui.lib==null,"first visit always home");
+   Tap(ui.Btn("Diagnostics"));ui.Idle();
+   Expect(ui.testConfirmation.Contains("暂时无法检查")&&ui.page==HomePage&&!Directory.Exists(UserData.Local),"unconfigured diagnosis explains missing library before guide");
    for(int i=0;i<3;i++){
      if(i==0)ui.Picture(root,"first-use");
      Tap(ui.homeActions[i]);ui.Idle();
      Expect(ui.Fits(ui.homeContinue)&&ui.homeContinue.Content.ToString().Contains("配置向导"),"unconfigured route "+i+" requires setup");
+     var lead=(StackPanel)((Grid)ui.homeSteps.Child).Children[0];
+     Expect(lead.Children.OfType<TextBlock>().Any(t=>t.Text.Contains(new[]{"Frosty","MSK","订阅"}[i])),"unconfigured route "+i+" gives distinct prerequisites");
      Tap(ui.homeContinue);
      Expect(ui.page==HomePage&&!Directory.Exists(UserData.Local),"no implicit setup or writes "+i);
    }
    ui.w.Close();
    TestLegacy(root,config);
+   string active=LibraryHub.Live.Active(),originalHash=Store.Sha(active),indexHash=Store.Sha(LibraryHub.Live.Index);
+   var resume=new App(null);resume.OpenHidden();resume.ReadOnDispatcher(false);
+   Expect(resume.lib!=null&&resume.lib.Current=="副本"&&resume.lib.Active.Count()==2,"saved selection reopens through normal startup reader");
+   resume.ReadOnDispatcher(true);
+   Expect(resume.page==HomePage&&resume.lib.Current=="副本"&&Store.Sha(active)==originalHash&&Store.Sha(LibraryHub.Live.Index)==indexHash&&
+     !File.Exists(SessionProfile.State),"return from setup preserves selected library, original settings and launch state");
+   resume.w.Close();
    var db=new Store(config);db.Open();
    Expect(Store.Same(db.Game,game)&&db.Active.Count()==3&&db.Mods.Count==9,"known synthetic library loaded");
    TestActions(db);

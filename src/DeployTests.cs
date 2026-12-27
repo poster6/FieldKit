@@ -77,6 +77,67 @@ static class DeployTests {
    Console.Error.WriteLine("PASS rollback, input hashes, failed deployments retained both manifests");
    return 0;
  }
+ // Continue on the disposable copy from Formats. No game, launcher or controller.
+ internal static int Resources(string root,bool project=false){
+   root=Path.GetFullPath(root);Store.Regular(root);
+   Check(Path.GetFileName(root).StartsWith("FieldKit-QA-Issue1-")&&File.ReadAllText(Path.Combine(root,"bf1.exe")).Trim()=="QA only - Not an executable","Disposable root required");
+   var config=Path.Combine(root,"standalone.json");var db=new Store(config);db.Open();
+   Check(db.Independent&&Store.Same(root,db.Game)&&db.LinkedDir==null&&DeployPack.Matches(db),"unexpected library");
+   var source=Path.Combine(root,"Mods");var target=DeployPack.Target(db);
+   var previous=Path.Combine(root,"ModData",".fieldkit-previous");
+   string Stamp()=>string.Join("|",new[]{target,previous}.SelectMany(d=>new[]{Store.Sha(Path.Combine(d,".fieldkit-v1.txt")),Store.Sha(Path.Combine(d,@"Patch\mods.json"))}));
+   foreach(var f in Directory.GetFiles(source,"*.fbmod").OrderBy(x=>x))
+     if(!File.Exists(Path.Combine(db.Dir,Path.GetFileName(f))))db.Import(f);
+   db.Open("MixedQA");
+   var items=db.Mods.ToArray();
+   Mod Named(string name)=>items.Single(m=>m.File==name);
+   void Enable(params Mod[] mods){
+     db.Mods=mods.ToList();foreach(var m in db.Mods)m.On=true;db.Compare();
+   }
+   void Build(string why,params Mod[] mods){
+     Enable(mods);DeployPack.Run(db,Console.Error.WriteLine);
+     Check(DeployPack.Matches(db),why);
+     Console.Error.WriteLine("PASS "+why);
+   }
+   var v4=Named("MP18-QA-v4.fbmod");
+   var extra=items.Where(m=>m.File.StartsWith("Project-")).OrderBy(m=>m.File).ToArray();
+   if(project){
+     Check(extra.Any(),"project workload expected");
+     Check(extra.All(m=>m.Issue==""&&m.Assets.Count>0),"real source read");
+     Console.Error.WriteLine("PASS project imports "+extra.Length+" packages / "+extra.Sum(m=>m.Assets.Count)+" indexed edits");
+     Enable(extra);db.Save("ProjectQA",true);
+     App.DeployFromHome(db,root,extra.Select(m=>m.File).ToArray());
+     db.Open("ProjectQA");Check(DeployPack.Matches(db),"real saved selection mismatch");
+     Console.Error.WriteLine("PASS project plan reopened with matching deployment");
+     return 0;
+   }
+   if(items.Any(m=>m.File=="Single.fbmod")){
+     var single=Named("Single.fbmod");Check(single.NeedsLocalization,"missing localization");
+     Build("localized v5 with two text targets",single);
+     Build("v4 and two v5 localization edits in order",v4,Named("A.fbmod"),Named("B.fbmod"));
+     foreach(var bad in new[]{"Invalid.fbmod","BadTarget.fbmod"}){
+       var before=Stamp();var selected=Named(bad);
+       Enable(v4,selected);
+       try{DeployPack.Run(db,Console.Error.WriteLine);throw new Exception("unexpected localization success "+bad);}
+       catch(BuildFailure e){
+         Console.Error.WriteLine("Observed "+e.Trace);
+         Check(e.Phase=="MODS"&&e.FileName==bad&&e.Detail.StartsWith("LOC_")&&e.Digest==selected.Digest,"wrong localized failure "+e.Trace);
+         var check=new Checkup{Failure=FailureAt.Build};
+         check.InspectMods(db.Dir,db.Active.Select(m=>m.File).ToArray(),e,System.Threading.CancellationToken.None);
+         Check(check.SamePackage==true&&check.Report().Contains(e.Trace)&&!check.Report().Contains(root)&&!check.Report().Contains(bad),"report scope");
+         Console.Error.WriteLine("PASS captured "+e.Detail+" on #02 with redacted summary");
+       }
+       Check(before==Stamp(),"invalid localization changed deployment");
+       Console.Error.WriteLine("PASS localization error preserved both deployments");
+     }
+     DeployPack.Undo(db);Enable(single);Check(DeployPack.Matches(db),"localization rollback");
+     Console.Error.WriteLine("PASS restored single localized file after failed builds");
+   }
+   foreach(var m in items)Check(Store.Sha(Path.Combine(db.Dir,m.File))==m.Digest&&Store.Sha(Path.Combine(source,m.File))==m.Digest,"input mutation");
+   Check(!Directory.GetDirectories(Path.Combine(root,"ModData"),".fk-*").Any(),"stage left on disk");
+   Console.Error.WriteLine("PASS all imported package hashes unchanged and no abandoned stage");
+   return 0;
+ }
  internal static int Run(string root){
    root=Path.GetFullPath(root);Store.Regular(root);
    Check(Path.GetFileName(root).StartsWith("FieldKit-QA-")&&File.ReadAllText(Path.Combine(root,"bf1.exe")).Trim()=="QA only - Not an executable","Dedicated test root required");
